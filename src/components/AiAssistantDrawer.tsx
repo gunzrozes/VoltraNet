@@ -237,7 +237,7 @@ export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
         whileTap={{ scale: 0.96 }}
         type="button"
         onClick={() => setOpen(true)}
-        className="fixed bottom-20 lg:bottom-6 right-4 z-30 h-11 px-4 rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-white shadow-lg flex items-center gap-2 font-bold text-xs cursor-pointer whitespace-nowrap"
+        className="fixed bottom-[calc(4.85rem+env(safe-area-inset-bottom))] lg:bottom-6 right-4 z-30 h-11 px-4 rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-white shadow-lg flex items-center gap-2 font-bold text-xs cursor-pointer whitespace-nowrap"
         aria-label="Buka Asisten Teknis AI"
       >
         <Sparkles className="w-4 h-4 shrink-0" />

@@ -56,6 +56,7 @@ import { BrosurTab } from './components/BrosurTab';
 import { PengaturanTab } from './components/PengaturanTab';
 import { PublicPortalView } from './components/PublicPortalView';
 import { AiAssistantDrawer } from './components/AiAssistantDrawer';
+import { OfflineIndicator, PWAInstallButton, PWAInstallPopup } from './components/PWAInstallPrompt';
 
 const TAB_ORDER: Array<{ id: TabId; label: string; shortLabel: string; icon: React.ReactNode }> = [
   { id: 'dashboard', label: 'Dashboard Operasional', shortLabel: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4" /> },
@@ -649,6 +650,8 @@ function MainApplication() {
     return (
       <>
         {toastOverlay}
+        <OfflineIndicator />
+        <PWAInstallPopup appName={config.appName} />
         <LoginView
           appName={config.appName}
           logoUrl={config.logoUrl}
@@ -671,6 +674,8 @@ function MainApplication() {
       onTouchEnd={handleTouchEnd}
     >
       {toastOverlay}
+      <OfflineIndicator />
+      <PWAInstallPopup appName={config.appName} />
 
       {/* Desktop Sidebar */}
       <aside
@@ -719,7 +724,11 @@ function MainApplication() {
                 key={tab.id}
                 type="button"
                 onClick={() => switchTab(tab.id)}
-                className={`w-full flex items-center gap-3 px-3.5 py-3 rounded-2xl text-xs font-bold transition-all cursor-pointer relative ${
+                title={sidebarCollapsed ? tab.label : undefined}
+                aria-label={tab.label}
+                className={`w-full flex items-center ${
+                  sidebarCollapsed ? 'justify-center px-2' : 'gap-3 px-3.5'
+                } py-3 rounded-2xl text-xs font-bold transition-all cursor-pointer relative ${
                   active
                     ? 'bg-[var(--primary)] text-white shadow-lg shadow-blue-500/20'
                     : 'hover:bg-slate-500/10 theme-text-muted hover:text-[var(--text-main)]'
@@ -727,9 +736,13 @@ function MainApplication() {
               >
                 <span className="shrink-0">{tab.icon}</span>
                 {!sidebarCollapsed && <span className="truncate">{tab.label}</span>}
-                {!sidebarCollapsed && tab.id === 'ticketing' && openTicketsCount > 0 && (
-                  <span className="ml-auto px-2 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-black">
-                    {openTicketsCount}
+                {tab.id === 'ticketing' && openTicketsCount > 0 && (
+                  <span
+                    className={`${
+                      sidebarCollapsed ? 'absolute top-1.5 right-1.5 w-2 h-2 p-0' : 'ml-auto px-2 py-0.5'
+                    } rounded-full bg-rose-500 text-white text-[10px] font-black tabular-nums`}
+                  >
+                    {sidebarCollapsed ? '' : openTicketsCount}
                   </span>
                 )}
               </button>
@@ -804,39 +817,47 @@ function MainApplication() {
                       key={tab.id}
                       type="button"
                       onClick={() => switchTab(tab.id)}
-                      className={`w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-xs font-bold transition-all cursor-pointer ${
+                      className={`w-full flex items-center gap-3 px-4 py-3.5 min-h-[48px] rounded-2xl text-xs font-bold transition-all cursor-pointer ${
                         active
                           ? 'bg-[var(--primary)] text-white shadow'
                           : 'theme-text-muted hover:bg-slate-500/10'
                       }`}
                     >
-                      {tab.icon}
-                      <span>{tab.label}</span>
+                      <span className="shrink-0">{tab.icon}</span>
+                      <span className="truncate">{tab.label}</span>
+                      {tab.id === 'ticketing' && openTicketsCount > 0 && (
+                        <span className="ml-auto px-2 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-black tabular-nums">
+                          {openTicketsCount}
+                        </span>
+                      )}
                     </button>
                   );
                 })}
               </nav>
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="w-full py-3 rounded-xl bg-rose-500/10 text-rose-500 font-bold text-xs flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <LogOut className="w-4 h-4" /> Keluar Sesi
-              </button>
+              <div className="space-y-2 pb-[env(safe-area-inset-bottom)]">
+                <PWAInstallButton appName={config.appName} />
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="w-full py-3 rounded-xl bg-rose-500/10 text-rose-500 font-bold text-xs flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <LogOut className="w-4 h-4" /> Keluar Sesi
+                </button>
+              </div>
             </motion.aside>
           </div>
         )}
       </AnimatePresence>
 
       {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0 pb-16 lg:pb-0">
+      <div className="flex-1 flex flex-col min-w-0 pb-[calc(5.25rem+env(safe-area-inset-bottom))] lg:pb-0">
         {/* Compact Sticky Top Header */}
-        <header className="sticky top-0 z-10 border-b theme-border theme-card px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="sticky top-0 z-10 border-b theme-border theme-card px-3 sm:px-6 pt-[max(0.65rem,env(safe-area-inset-top))] pb-2.5 flex items-center justify-between gap-2 sm:gap-3">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-2 rounded-xl border theme-border hover:bg-slate-500/10 cursor-pointer"
+              className="lg:hidden min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl border theme-border hover:bg-slate-500/10 cursor-pointer shrink-0"
               aria-label="Buka menu"
             >
               <Menu className="w-4 h-4" />
@@ -845,8 +866,11 @@ function MainApplication() {
               <h2 className="font-black text-sm sm:text-base truncate">
                 {currentTabMeta.label}
               </h2>
-              <p className="text-[10px] theme-text-muted hidden sm:block">
-                Geser kiri/kanan pada layar sentuh untuk berpindah halaman cepat
+              <p className="text-[10px] theme-text-muted hidden sm:block lg:hidden">
+                Geser kiri/kanan pada layar sentuh untuk berpindah halaman
+              </p>
+              <p className="text-[10px] theme-text-muted hidden lg:block">
+                {config.appName} · Panel Operasional &amp; Billing ISP
               </p>
             </div>
           </div>
@@ -878,10 +902,12 @@ function MainApplication() {
               )}
             </div>
 
+            <PWAInstallButton appName={config.appName} compact />
+
             <button
               type="button"
               onClick={handleToggleDark}
-              className="p-2 rounded-xl border theme-border hover:bg-slate-500/10 transition-colors cursor-pointer"
+              className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl border theme-border hover:bg-slate-500/10 transition-colors cursor-pointer shrink-0"
               title={isDarkActive ? 'Ubah ke Mode Terang' : 'Ubah ke Mode Gelap'}
               aria-label="Toggle mode gelap"
             >
@@ -1022,32 +1048,48 @@ function MainApplication() {
         </main>
       </div>
 
-      {/* Compact Mobile Bottom Quick Navigation */}
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-20 theme-card border-t theme-border px-2 py-1.5 flex items-center justify-around">
-        {TAB_ORDER.slice(0, 5).map((tab) => {
-          const active = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => switchTab(tab.id)}
-              className={`flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-xl text-[10px] font-bold transition-colors cursor-pointer ${
-                active ? 'text-[var(--primary)]' : 'theme-text-muted'
-              }`}
-            >
-              {tab.icon}
-              <span>{tab.shortLabel}</span>
-            </button>
-          );
-        })}
-        <button
-          type="button"
-          onClick={() => setMobileMenuOpen(true)}
-          className="flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-xl text-[10px] font-bold theme-text-muted cursor-pointer"
-        >
-          <Menu className="w-4 h-4" />
-          <span>Lainnya</span>
-        </button>
+      {/* Adaptive Mobile & Tablet Bottom Navigation (5 roomy buttons + safe area) */}
+      <nav
+        aria-label="Navigasi utama"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-20 flex justify-center pointer-events-none"
+      >
+        <div className="pointer-events-auto w-full md:max-w-lg md:rounded-t-2xl md:border-x theme-card border-t theme-border px-1.5 pt-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom))] grid grid-cols-5 gap-1 shadow-[0_-4px_20px_-8px_rgba(15,23,42,0.2)]">
+          {TAB_ORDER.slice(0, 4).map((tab) => {
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => switchTab(tab.id)}
+                className={`relative flex flex-col items-center justify-center gap-1 min-h-[50px] px-1 rounded-xl text-[10px] font-bold transition-colors cursor-pointer ${
+                  active
+                    ? 'text-[var(--primary)] bg-[color-mix(in_srgb,var(--primary)_10%,transparent)]'
+                    : 'theme-text-muted hover:bg-slate-500/10'
+                }`}
+              >
+                <span className="shrink-0">{tab.icon}</span>
+                <span className="truncate max-w-full leading-none">{tab.shortLabel}</span>
+                {tab.id === 'ticketing' && openTicketsCount > 0 && (
+                  <span className="absolute top-1.5 right-2 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center tabular-nums">
+                    {openTicketsCount}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(true)}
+            className={`flex flex-col items-center justify-center gap-1 min-h-[50px] px-1 rounded-xl text-[10px] font-bold transition-colors cursor-pointer ${
+              !TAB_ORDER.slice(0, 4).some((t) => t.id === activeTab)
+                ? 'text-[var(--primary)] bg-[color-mix(in_srgb,var(--primary)_10%,transparent)]'
+                : 'theme-text-muted hover:bg-slate-500/10'
+            }`}
+          >
+            <Menu className="w-4 h-4 shrink-0" />
+            <span className="leading-none">Menu</span>
+          </button>
+        </div>
       </nav>
 
       {/* AI Network & Billing Assistant Drawer */}

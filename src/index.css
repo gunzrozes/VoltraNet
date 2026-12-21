@@ -71,7 +71,12 @@ body {
   transition: background-color 0.3s ease, color 0.3s ease;
   background-image: radial-gradient(circle at top right, color-mix(in srgb, var(--primary) 14%, transparent) 0%, transparent 32%);
   background-attachment: fixed;
-  overflow-x: hidden;
+  overflow-x: clip;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button, a, select, input, textarea {
+  touch-action: manipulation;
 }
 
 h1, h2, h3, .font-display {
