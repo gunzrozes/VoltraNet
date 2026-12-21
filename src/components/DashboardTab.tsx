@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { motion } from 'motion/react';
 import Chart from 'chart.js/auto';
 import {
   Activity,
@@ -429,7 +430,11 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border theme-border">
+          <motion.div
+            whileHover={{ y: -3 }}
+            transition={{ type: 'spring', stiffness: 360, damping: 24 }}
+            className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border theme-border transition-shadow hover:shadow-lg"
+          >
             <div className="flex justify-between items-center text-xs font-bold theme-text-muted">
               <span>Beban CPU</span>
               <Cpu className="w-4 h-4 text-blue-500" />
@@ -441,9 +446,13 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                 style={{ width: `${Math.min(100, telemetry.cpu)}%` }}
               />
             </div>
-          </div>
+          </motion.div>
 
-          <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border theme-border">
+          <motion.div
+            whileHover={{ y: -3 }}
+            transition={{ type: 'spring', stiffness: 360, damping: 24 }}
+            className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border theme-border transition-shadow hover:shadow-lg"
+          >
             <div className="flex justify-between items-center text-xs font-bold theme-text-muted">
               <span>Penggunaan RAM</span>
               <HardDrive className="w-4 h-4 text-purple-500" />
@@ -455,23 +464,31 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                 style={{ width: `${Math.min(100, telemetry.mem)}%` }}
               />
             </div>
-          </div>
+          </motion.div>
 
-          <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/20">
+          <motion.div
+            whileHover={{ y: -3 }}
+            transition={{ type: 'spring', stiffness: 360, damping: 24 }}
+            className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 transition-shadow hover:shadow-lg hover:shadow-emerald-500/10"
+          >
             <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-500">
               <ArrowDown className="w-4 h-4" /> Traffic Download (RX)
             </div>
             <div className="text-2xl font-black text-emerald-500 mt-2 tabular-nums">{rxMbps} Mbps</div>
             <span className="text-[11px] theme-text-muted">Inbound Traffic WAN</span>
-          </div>
+          </motion.div>
 
-          <div className="p-4 rounded-2xl bg-blue-500/10 border border-blue-500/20">
+          <motion.div
+            whileHover={{ y: -3 }}
+            transition={{ type: 'spring', stiffness: 360, damping: 24 }}
+            className="p-4 rounded-2xl bg-blue-500/10 border border-blue-500/20 transition-shadow hover:shadow-lg hover:shadow-blue-500/10"
+          >
             <div className="flex items-center gap-1.5 text-xs font-bold text-blue-500">
               <ArrowUp className="w-4 h-4" /> Traffic Upload (TX)
             </div>
             <div className="text-2xl font-black text-blue-500 mt-2 tabular-nums">{txMbps} Mbps</div>
             <span className="text-[11px] theme-text-muted">Outbound Traffic WAN</span>
-          </div>
+          </motion.div>
         </div>
 
         <div className="w-full h-[230px] sm:h-[260px]">
@@ -958,7 +975,11 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
 
       {/* 4 KPI CARDS */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="theme-card border theme-border p-5 rounded-[1.5rem] flex items-center justify-between">
+        <motion.div
+          whileHover={{ y: -4, scale: 1.01 }}
+          transition={{ type: 'spring', stiffness: 360, damping: 24 }}
+          className="theme-card border theme-border p-5 rounded-[1.5rem] flex items-center justify-between transition-shadow hover:shadow-xl"
+        >
           <div>
             <p className="text-xs font-bold theme-text-muted uppercase">Total Klien</p>
             <h3 className="text-3xl font-black mt-1 tabular-nums">{kpis.totalClients}</h3>
@@ -966,9 +987,13 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           <div className="w-12 h-12 bg-blue-500/10 text-blue-500 rounded-2xl flex items-center justify-center">
             <Users className="w-6 h-6" />
           </div>
-        </div>
+        </motion.div>
 
-        <div className="theme-card border theme-border p-5 rounded-[1.5rem] flex items-center justify-between">
+        <motion.div
+          whileHover={{ y: -4, scale: 1.01 }}
+          transition={{ type: 'spring', stiffness: 360, damping: 24 }}
+          className="theme-card border theme-border p-5 rounded-[1.5rem] flex items-center justify-between transition-shadow hover:shadow-xl"
+        >
           <div>
             <p className="text-xs font-bold theme-text-muted uppercase">Lunas (Bulan Ini)</p>
             <h3 className="text-3xl font-black text-emerald-500 mt-1 tabular-nums">{kpis.paidThisMonth}</h3>
@@ -976,9 +1001,13 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           <div className="w-12 h-12 bg-emerald-500/10 text-emerald-500 rounded-2xl flex items-center justify-center">
             <CheckCircle2 className="w-6 h-6" />
           </div>
-        </div>
+        </motion.div>
 
-        <div className="theme-card border theme-border p-5 rounded-[1.5rem] flex items-center justify-between">
+        <motion.div
+          whileHover={{ y: -4, scale: 1.01 }}
+          transition={{ type: 'spring', stiffness: 360, damping: 24 }}
+          className="theme-card border theme-border p-5 rounded-[1.5rem] flex items-center justify-between transition-shadow hover:shadow-xl"
+        >
           <div>
             <p className="text-xs font-bold theme-text-muted uppercase">Tunggakan Aktif</p>
             <h3 className="text-3xl font-black text-rose-500 mt-1 tabular-nums">{kpis.totalUnpaidMonths}</h3>
@@ -986,9 +1015,13 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           <div className="w-12 h-12 bg-rose-500/10 text-rose-500 rounded-2xl flex items-center justify-center">
             <AlertTriangle className="w-6 h-6" />
           </div>
-        </div>
+        </motion.div>
 
-        <div className="theme-card border theme-border p-5 rounded-[1.5rem] flex items-center justify-between">
+        <motion.div
+          whileHover={{ y: -4, scale: 1.01 }}
+          transition={{ type: 'spring', stiffness: 360, damping: 24 }}
+          className="theme-card border theme-border p-5 rounded-[1.5rem] flex items-center justify-between transition-shadow hover:shadow-xl"
+        >
           <div>
             <p className="text-xs font-bold theme-text-muted uppercase">Tiket Menunggu</p>
             <h3 className="text-3xl font-black text-amber-500 mt-1 tabular-nums">{kpis.pendingTickets}</h3>
@@ -996,7 +1029,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           <div className="w-12 h-12 bg-amber-500/10 text-amber-500 rounded-2xl flex items-center justify-center">
             <Headset className="w-6 h-6" />
           </div>
-        </div>
+        </motion.div>
       </div>
 
       {/* RECENT CLIENTS & PORTAL CARD */}

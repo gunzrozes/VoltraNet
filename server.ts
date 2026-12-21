@@ -13,7 +13,12 @@ import {
   runRouterOsBinaryCommands,
   validateMikroTikHost,
 } from './server/mikrotikClient';
-import { askNetworkAssistant, AssistantContext } from './server/geminiAssistant';
+import {
+  askNetworkAssistant,
+  AssistantContext,
+  BrochurePromptInput,
+  generateBrochureWithAI,
+} from './server/geminiAssistant';
 import { parseRouterOsPushPayload, splitRouterOsCommandLines } from './server/pushParser';
 
 const PORT = 3000;
@@ -955,11 +960,71 @@ async function startServer() {
     }
   });
 
+  // --- GEMINI AI 3D BROCHURE COPY & THEME GENERATOR ---
+  app.post('/api/ai/brochure', requireAuth, async (req, res) => {
+    const body = (req.body || {}) as Partial<BrochurePromptInput>;
+    try {
+      const brochure = await generateBrochureWithAI({
+        appName: String(body.appName || 'GUNZ NET').slice(0, 80),
+        packageName: body.packageName ? String(body.packageName).slice(0, 80) : undefined,
+        speed: body.speed ? String(body.speed).slice(0, 40) : undefined,
+        price: body.price ? String(body.price).slice(0, 40) : undefined,
+        upload: body.upload ? String(body.upload).slice(0, 40) : undefined,
+        campaignGoal: body.campaignGoal ? String(body.campaignGoal).slice(0, 80) : undefined,
+        customNote: body.customNote ? String(body.customNote).slice(0, 240) : undefined,
+        contact: body.contact ? String(body.contact).slice(0, 80) : undefined,
+      });
+      res.json({ success: true, brochure });
+    } catch (err) {
+      res.status(500).json({
+        success: false,
+        error: err instanceof Error ? err.message : 'Gagal membuat konsep brosur dengan AI.',
+      });
+    }
+  });
+
+  // Never fall through unknown /api/* routes to SPA HTML (prevents JSON parse '<' errors)
+  app.all('/api/*', (_req, res) => {
+    res.status(404).json({
+      success: false,
+      error: 'Endpoint API tidak ditemukan pada server.',
+    });
+  });
+
   // --- VITE / STATIC SERVING ---
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: { middlewareMode: true, hmr: false, ws: false },
       appType: 'spa',
+    });
+    // Vite 8 still calls wsTransport.connect() to port 24678 even when hmr:false / ws:false,
+    // and plugins like vite-plugin-pwa call import.meta.hot.send() during dev.
+    // Neutralize only the socket connect/send so updateStyle/removeStyle/createHotContext stay intact.
+    app.get('/@vite/client', async (_req, res, next) => {
+      try {
+        const result = await vite.transformRequest('/@vite/client');
+        if (!result?.code) {
+          next();
+          return;
+        }
+        const patched = result.code
+          .replaceAll(
+            'await wsTransport.connect(handlers);',
+            '/* ws disabled in middlewareMode */'
+          )
+          .replaceAll(
+            'ws.send(JSON.stringify(data));',
+            'if (ws && ws.readyState === ws.OPEN) ws.send(JSON.stringify(data));'
+          )
+          .replaceAll(
+            'wsTransport.send(data);',
+            'if (typeof wsTransport !== "undefined" && wsTransport?.send) return Promise.resolve(wsTransport.send(data));'
+          );
+        res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+        res.send(patched);
+      } catch {
+        next();
+      }
     });
     app.use(vite.middlewares);
   } else {

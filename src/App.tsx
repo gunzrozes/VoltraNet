@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import {
   BarChart3,
   CheckCircle2,
@@ -37,6 +37,7 @@ import {
 } from './lib/firebase';
 import {
   SheetsApiError,
+  SheetSyncPayload,
   createBillingSpreadsheet,
   pullAllDataFromSheet,
   pushAllDataToSheet,
@@ -44,6 +45,61 @@ import {
 } from './lib/googleSheets';
 import { SheetsSyncConfig } from './components/GoogleSheetsPanel';
 import { authorizedFetch, isNightTimeForAutoDark } from './lib/utils';
+
+function computeSheetsSnapshotHash(data: SheetSyncPayload): string {
+  const norm = {
+    clients: [...data.clients]
+      .sort((a, b) => a.id.localeCompare(b.id))
+      .map((c) => ({
+        id: c.id,
+        name: c.name,
+        ip: c.ip,
+        tipeAkun: c.tipeAkun,
+        wa: c.wa,
+        tglPasang: c.tglPasang,
+        package: c.package,
+        price: Number(c.price) || 0,
+        period: c.period,
+        usedGb: Number(c.usedGb) || 0,
+        maxUpload: c.maxUpload,
+        maxDownload: c.maxDownload,
+        isOnline: Boolean(c.isOnline),
+        isIsolated: Boolean(c.isIsolated),
+        months: c.months || {},
+      })),
+    tickets: [...data.tickets]
+      .sort((a, b) => a.ticketId.localeCompare(b.ticketId))
+      .map((t) => ({
+        ticketId: t.ticketId,
+        clientId: t.clientId,
+        clientName: t.clientName,
+        jenisKeluhan: t.jenisKeluhan,
+        tglLapor: t.tglLapor,
+        status: t.status,
+        keterangan: t.keterangan,
+        solusi: t.solusi || '',
+      })),
+    expenses: [...data.expenses]
+      .sort((a, b) => a.id.localeCompare(b.id))
+      .map((e) => ({
+        id: e.id,
+        date: e.date,
+        desc: e.desc,
+        amount: Number(e.amount) || 0,
+      })),
+    odps: [...data.odps]
+      .sort((a, b) => a.id.localeCompare(b.id))
+      .map((o) => ({
+        id: o.id,
+        name: o.name,
+        lat: Number(o.lat) || 0,
+        lng: Number(o.lng) || 0,
+        totalPort: Number(o.totalPort) || 0,
+        usedPort: Number(o.usedPort) || 0,
+      })),
+  };
+  return JSON.stringify(norm);
+}
 import { useWorkspaceSync } from './hooks/useWorkspaceSync';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoginView } from './components/LoginView';
@@ -320,7 +376,7 @@ function MainApplication() {
     notify('info', 'Sesi admin ditutup.');
   };
 
-  // --- GOOGLE SHEETS AUTO-SYNC (token strictly in memory; metadata only in localStorage) ---
+  // --- GOOGLE SHEETS 2-WAY AUTO-SYNC (token strictly in memory; metadata only in localStorage) ---
   const sheetsMetaKey = `gunz_sheets_meta_v1_${firebaseUser?.uid || 'local'}`;
   const [sheetsToken, setSheetsToken] = useState<string | null>(null);
   const [sheetsEmail, setSheetsEmail] = useState<string>('');
@@ -330,11 +386,23 @@ function MainApplication() {
     spreadsheetId: '',
     spreadsheetUrl: '',
     spreadsheetTitle: '',
-    autoSync: false,
+    autoSync: true,
     lastSyncAt: '',
+    lastSyncDir: '',
   });
   const sheetsTimerRef = useRef<number | null>(null);
-  const sheetsSkipNextAutoRef = useRef<boolean>(true);
+  const sheetsBusyRef = useRef<boolean>(false);
+  const lastSyncedHashRef = useRef<string>('');
+  const sheetsConfigRef = useRef<SheetsSyncConfig>(sheetsConfig);
+  const localDataRef = useRef<SheetSyncPayload>({ clients, tickets, expenses, odps });
+
+  useEffect(() => {
+    sheetsConfigRef.current = sheetsConfig;
+  }, [sheetsConfig]);
+
+  useEffect(() => {
+    localDataRef.current = { clients, tickets, expenses, odps };
+  }, [clients, tickets, expenses, odps]);
 
   useEffect(() => {
     try {
@@ -345,8 +413,9 @@ function MainApplication() {
           spreadsheetId: String(parsed.spreadsheetId || ''),
           spreadsheetUrl: String(parsed.spreadsheetUrl || ''),
           spreadsheetTitle: String(parsed.spreadsheetTitle || ''),
-          autoSync: Boolean(parsed.autoSync),
+          autoSync: parsed.autoSync !== undefined ? Boolean(parsed.autoSync) : true,
           lastSyncAt: String(parsed.lastSyncAt || ''),
+          lastSyncDir: parsed.lastSyncDir || '',
         });
       }
     } catch {
@@ -356,6 +425,7 @@ function MainApplication() {
 
   const persistSheetsMeta = useCallback(
     (next: SheetsSyncConfig) => {
+      sheetsConfigRef.current = next;
       setSheetsConfig(next);
       try {
         localStorage.setItem(sheetsMetaKey, JSON.stringify(next));
@@ -366,26 +436,67 @@ function MainApplication() {
     [sheetsMetaKey]
   );
 
-  // Clear in-memory Sheets token when Firebase user signs out
+  // Clear in-memory Sheets token when Firebase user explicitly signs out
   useEffect(() => {
-    if (!firebaseUser) {
+    if (!firebaseUser && !sessionToken) {
       clearSheetsAccessToken();
       setSheetsToken(null);
       setSheetsEmail('');
     }
-  }, [firebaseUser]);
+  }, [firebaseUser, sessionToken]);
 
   const handleSheetsError = useCallback(
-    (err: unknown, fallback: string) => {
+    (err: unknown, fallback: string, silent = false) => {
       const msg = err instanceof Error ? err.message : fallback;
       setSheetsError(msg);
       if (err instanceof SheetsApiError && (err.status === 401 || err.status === 403)) {
         clearSheetsAccessToken();
         setSheetsToken(null);
       }
-      notify('error', msg);
+      if (!silent) {
+        notify('error', msg);
+      }
     },
     [notify]
+  );
+
+  const applyPulledSheetData = useCallback(
+    async (data: SheetSyncPayload): Promise<number> => {
+      const current = localDataRef.current;
+      let changedCount = 0;
+
+      const clientMap = new Map(current.clients.map((c) => [c.id, JSON.stringify(c)]));
+      for (const c of data.clients) {
+        if (clientMap.get(c.id) !== JSON.stringify(c)) {
+          await saveClient(c);
+          changedCount++;
+        }
+      }
+      const ticketMap = new Map(current.tickets.map((t) => [t.ticketId, JSON.stringify(t)]));
+      for (const t of data.tickets) {
+        if (ticketMap.get(t.ticketId) !== JSON.stringify(t)) {
+          await saveTicket(t);
+          changedCount++;
+        }
+      }
+      const expMap = new Map(current.expenses.map((e) => [e.id, JSON.stringify(e)]));
+      for (const e of data.expenses) {
+        if (expMap.get(e.id) !== JSON.stringify(e)) {
+          await saveExpense(e);
+          changedCount++;
+        }
+      }
+      const odpMap = new Map(current.odps.map((o) => [o.id, JSON.stringify(o)]));
+      for (const o of data.odps) {
+        if (odpMap.get(o.id) !== JSON.stringify(o)) {
+          await saveOdp(o);
+          changedCount++;
+        }
+      }
+
+      return changedCount;
+    },
+    [saveClient, saveTicket, saveExpense, saveOdp]
   );
 
   const handleConnectSheets = useCallback(async () => {
@@ -395,16 +506,42 @@ function MainApplication() {
       const { token, email } = await connectGoogleSheetsPopup();
       setSheetsToken(token);
       setSheetsEmail(email);
-      sheetsSkipNextAutoRef.current = true;
-      notify('success', `Google Sheets terhubung (${email || 'akun Google'}).`);
+      lastSyncedHashRef.current = computeSheetsSnapshotHash(localDataRef.current);
+
+      const linkedId = sheetsConfigRef.current.spreadsheetId;
+      if (linkedId) {
+        try {
+          const info = await verifyAndEnsureTabs(token, linkedId);
+          persistSheetsMeta({
+            ...sheetsConfigRef.current,
+            spreadsheetTitle: info.title || sheetsConfigRef.current.spreadsheetTitle,
+            spreadsheetUrl: info.spreadsheetUrl || sheetsConfigRef.current.spreadsheetUrl,
+          });
+        } catch (verifyErr) {
+          handleSheetsError(
+            verifyErr,
+            'Terhubung, tetapi spreadsheet lama tidak dapat diakses.',
+            true
+          );
+        }
+      }
+
+      notify(
+        'success',
+        `Google Sheets terhubung (${email || 'akun Google'}). Sinkronisasi 2 arah siap!`
+      );
     } catch (err) {
       notify('error', err instanceof Error ? err.message : 'Gagal menghubungkan Google Sheets.');
     } finally {
       setSheetsSyncing(false);
     }
-  }, [notify]);
+  }, [notify, persistSheetsMeta, handleSheetsError]);
 
   const handleDisconnectSheets = useCallback(() => {
+    if (sheetsTimerRef.current) {
+      window.clearTimeout(sheetsTimerRef.current);
+      sheetsTimerRef.current = null;
+    }
     clearSheetsAccessToken();
     setSheetsToken(null);
     setSheetsEmail('');
@@ -415,30 +552,32 @@ function MainApplication() {
   const handleCreateSpreadsheet = useCallback(async () => {
     if (!sheetsToken) return;
     setSheetsSyncing(true);
+    sheetsBusyRef.current = true;
     setSheetsError(null);
     try {
       const created = await createBillingSpreadsheet(sheetsToken, config.appName);
-      const res = await pushAllDataToSheet(sheetsToken, created.spreadsheetId, {
-        clients,
-        tickets,
-        expenses,
-        odps,
-      });
+      const snapshot = localDataRef.current;
+      const res = await pushAllDataToSheet(sheetsToken, created.spreadsheetId, snapshot);
+      lastSyncedHashRef.current = computeSheetsSnapshotHash(snapshot);
       persistSheetsMeta({
         spreadsheetId: created.spreadsheetId,
         spreadsheetUrl: created.spreadsheetUrl,
         spreadsheetTitle: created.title,
         autoSync: true,
         lastSyncAt: res.syncedAt,
+        lastSyncDir: 'push',
       });
-      sheetsSkipNextAutoRef.current = true;
-      notify('success', `Spreadsheet "${created.title}" dibuat & data awal tersinkron!`);
+      notify(
+        'success',
+        `Spreadsheet "${created.title}" dibuat & auto-sync 2 arah aktif!`
+      );
     } catch (err) {
       handleSheetsError(err, 'Gagal membuat Google Spreadsheet baru.');
     } finally {
+      sheetsBusyRef.current = false;
       setSheetsSyncing(false);
     }
-  }, [sheetsToken, config.appName, clients, tickets, expenses, odps, persistSheetsMeta, handleSheetsError, notify]);
+  }, [sheetsToken, config.appName, persistSheetsMeta, handleSheetsError, notify]);
 
   const handleLinkSpreadsheet = useCallback(
     async (spreadsheetId: string) => {
@@ -447,17 +586,18 @@ function MainApplication() {
       setSheetsError(null);
       try {
         const info = await verifyAndEnsureTabs(sheetsToken, spreadsheetId);
+        lastSyncedHashRef.current = computeSheetsSnapshotHash(localDataRef.current);
         persistSheetsMeta({
           spreadsheetId: info.spreadsheetId,
           spreadsheetUrl: info.spreadsheetUrl,
           spreadsheetTitle: info.title,
-          autoSync: false,
+          autoSync: true,
           lastSyncAt: '',
+          lastSyncDir: '',
         });
-        sheetsSkipNextAutoRef.current = true;
         notify(
           'success',
-          `Spreadsheet "${info.title}" ditautkan. Klik "Kirim ke Sheets" atau aktifkan Sinkron Otomatis.`
+          `Spreadsheet "${info.title}" ditautkan dengan auto-sync 2 arah aktif.`
         );
       } catch (err) {
         handleSheetsError(err, 'Gagal menautkan spreadsheet.');
@@ -470,52 +610,61 @@ function MainApplication() {
 
   const handleToggleSheetsAutoSync = useCallback(
     (enabled: boolean) => {
-      sheetsSkipNextAutoRef.current = true;
-      persistSheetsMeta({ ...sheetsConfig, autoSync: enabled });
+      if (enabled) {
+        lastSyncedHashRef.current = computeSheetsSnapshotHash(localDataRef.current);
+      }
+      persistSheetsMeta({ ...sheetsConfigRef.current, autoSync: enabled });
       notify(
         'info',
         enabled
-          ? 'Sinkronisasi otomatis Google Sheets diaktifkan.'
-          : 'Sinkronisasi otomatis Google Sheets dimatikan.'
+          ? 'Auto-sync 2 arah Google Sheets diaktifkan (App ⇄ Sheets).'
+          : 'Auto-sync 2 arah Google Sheets dimatikan.'
       );
     },
-    [sheetsConfig, persistSheetsMeta, notify]
+    [persistSheetsMeta, notify]
   );
 
   const handlePushSheetsNow = useCallback(async () => {
-    if (!sheetsToken || !sheetsConfig.spreadsheetId) return;
+    const cfg = sheetsConfigRef.current;
+    if (!sheetsToken || !cfg.spreadsheetId) return;
+    if (sheetsTimerRef.current) {
+      window.clearTimeout(sheetsTimerRef.current);
+      sheetsTimerRef.current = null;
+    }
     setSheetsSyncing(true);
+    sheetsBusyRef.current = true;
     setSheetsError(null);
     try {
-      const res = await pushAllDataToSheet(sheetsToken, sheetsConfig.spreadsheetId, {
-        clients,
-        tickets,
-        expenses,
-        odps,
-      });
-      persistSheetsMeta({ ...sheetsConfig, lastSyncAt: res.syncedAt });
-      sheetsSkipNextAutoRef.current = true;
-      notify('success', `Data berhasil disinkronkan ke Google Sheets (${res.updatedCells} sel).`);
+      const snapshot = localDataRef.current;
+      const res = await pushAllDataToSheet(sheetsToken, cfg.spreadsheetId, snapshot);
+      lastSyncedHashRef.current = computeSheetsSnapshotHash(snapshot);
+      persistSheetsMeta({ ...cfg, lastSyncAt: res.syncedAt, lastSyncDir: 'push' });
+      notify('success', `Data berhasil dikirim ke Google Sheets (${res.updatedCells} sel).`);
     } catch (err) {
       handleSheetsError(err, 'Gagal mengirim data ke Google Sheets.');
     } finally {
+      sheetsBusyRef.current = false;
       setSheetsSyncing(false);
     }
-  }, [sheetsToken, sheetsConfig, clients, tickets, expenses, odps, persistSheetsMeta, handleSheetsError, notify]);
+  }, [sheetsToken, persistSheetsMeta, handleSheetsError, notify]);
 
   const handlePullSheetsNow = useCallback(async () => {
-    if (!sheetsToken || !sheetsConfig.spreadsheetId) return;
+    const cfg = sheetsConfigRef.current;
+    if (!sheetsToken || !cfg.spreadsheetId) return;
+    if (sheetsTimerRef.current) {
+      window.clearTimeout(sheetsTimerRef.current);
+      sheetsTimerRef.current = null;
+    }
     setSheetsSyncing(true);
+    sheetsBusyRef.current = true;
     setSheetsError(null);
     try {
-      const data = await pullAllDataFromSheet(sheetsToken, sheetsConfig.spreadsheetId);
-      sheetsSkipNextAutoRef.current = true;
-      for (const c of data.clients) await saveClient(c);
-      for (const t of data.tickets) await saveTicket(t);
-      for (const e of data.expenses) await saveExpense(e);
-      for (const o of data.odps) await saveOdp(o);
+      const data = await pullAllDataFromSheet(sheetsToken, cfg.spreadsheetId);
+      const pulledHash = computeSheetsSnapshotHash(data);
+      lastSyncedHashRef.current = pulledHash;
+      await applyPulledSheetData(data);
       const syncedAt = new Date().toLocaleTimeString('id-ID');
-      persistSheetsMeta({ ...sheetsConfig, lastSyncAt: syncedAt });
+      persistSheetsMeta({ ...cfg, lastSyncAt: syncedAt, lastSyncDir: 'pull' });
       notify(
         'success',
         `Berhasil menarik ${data.clients.length} klien, ${data.tickets.length} tiket, ${data.expenses.length} pengeluaran, & ${data.odps.length} ODP.`
@@ -523,40 +672,132 @@ function MainApplication() {
     } catch (err) {
       handleSheetsError(err, 'Gagal menarik data dari Google Sheets.');
     } finally {
+      sheetsBusyRef.current = false;
       setSheetsSyncing(false);
     }
-  }, [sheetsToken, sheetsConfig, saveClient, saveTicket, saveExpense, saveOdp, persistSheetsMeta, handleSheetsError, notify]);
+  }, [sheetsToken, applyPulledSheetData, persistSheetsMeta, handleSheetsError, notify]);
 
-  // Debounced auto-sync to Google Sheets on data changes while connected & enabled
+  // 1) App -> Google Sheets: debounced auto-push whenever local data changes
   useEffect(() => {
     if (!sheetsToken || !sheetsConfig.spreadsheetId || !sheetsConfig.autoSync) return;
-    if (sheetsSkipNextAutoRef.current) {
-      sheetsSkipNextAutoRef.current = false;
+    const currentHash = computeSheetsSnapshotHash({ clients, tickets, expenses, odps });
+    if (!lastSyncedHashRef.current) {
+      lastSyncedHashRef.current = currentHash;
       return;
     }
+    if (currentHash === lastSyncedHashRef.current || sheetsBusyRef.current) return;
+
     if (sheetsTimerRef.current) window.clearTimeout(sheetsTimerRef.current);
     sheetsTimerRef.current = window.setTimeout(async () => {
+      sheetsTimerRef.current = null;
+      const cfg = sheetsConfigRef.current;
+      if (!sheetsToken || !cfg.spreadsheetId || !cfg.autoSync || sheetsBusyRef.current) return;
+      const latestSnapshot = localDataRef.current;
+      const latestHash = computeSheetsSnapshotHash(latestSnapshot);
+      if (latestHash === lastSyncedHashRef.current) return;
+
+      sheetsBusyRef.current = true;
+      setSheetsSyncing(true);
       try {
-        setSheetsSyncing(true);
-        const res = await pushAllDataToSheet(sheetsToken, sheetsConfig.spreadsheetId, {
-          clients,
-          tickets,
-          expenses,
-          odps,
-        });
-        persistSheetsMeta({ ...sheetsConfig, lastSyncAt: res.syncedAt });
+        const res = await pushAllDataToSheet(sheetsToken, cfg.spreadsheetId, latestSnapshot);
+        lastSyncedHashRef.current = latestHash;
+        persistSheetsMeta({ ...cfg, lastSyncAt: res.syncedAt, lastSyncDir: 'push' });
         setSheetsError(null);
       } catch (err) {
-        handleSheetsError(err, 'Sinkron otomatis Google Sheets gagal.');
+        handleSheetsError(err, 'Sinkron otomatis ke Google Sheets gagal.', true);
       } finally {
+        sheetsBusyRef.current = false;
         setSheetsSyncing(false);
       }
-    }, 2500);
+    }, 2000);
 
     return () => {
-      if (sheetsTimerRef.current) window.clearTimeout(sheetsTimerRef.current);
+      if (sheetsTimerRef.current) {
+        window.clearTimeout(sheetsTimerRef.current);
+        sheetsTimerRef.current = null;
+      }
     };
-  }, [clients, tickets, expenses, odps, sheetsToken, sheetsConfig.spreadsheetId, sheetsConfig.autoSync]);
+  }, [
+    clients,
+    tickets,
+    expenses,
+    odps,
+    sheetsToken,
+    sheetsConfig.spreadsheetId,
+    sheetsConfig.autoSync,
+    persistSheetsMeta,
+    handleSheetsError,
+  ]);
+
+  // 2) Google Sheets -> App: periodic background poll (15s) + on window focus/visibility
+  useEffect(() => {
+    if (!sheetsToken || !sheetsConfig.spreadsheetId || !sheetsConfig.autoSync) return;
+
+    const runAutoPull = async () => {
+      const cfg = sheetsConfigRef.current;
+      if (
+        !sheetsToken ||
+        !cfg.spreadsheetId ||
+        !cfg.autoSync ||
+        sheetsBusyRef.current ||
+        sheetsTimerRef.current !== null ||
+        document.visibilityState === 'hidden'
+      ) {
+        return;
+      }
+      sheetsBusyRef.current = true;
+      try {
+        const data = await pullAllDataFromSheet(sheetsToken, cfg.spreadsheetId);
+        // Never overwrite an empty pull if local has records (prevents accidental wipe during editing)
+        if (
+          data.clients.length === 0 &&
+          data.tickets.length === 0 &&
+          data.expenses.length === 0 &&
+          data.odps.length === 0 &&
+          localDataRef.current.clients.length > 0
+        ) {
+          return;
+        }
+        const remoteHash = computeSheetsSnapshotHash(data);
+        if (remoteHash !== lastSyncedHashRef.current) {
+          lastSyncedHashRef.current = remoteHash;
+          const changed = await applyPulledSheetData(data);
+          if (changed > 0) {
+            const syncedAt = new Date().toLocaleTimeString('id-ID');
+            persistSheetsMeta({ ...cfg, lastSyncAt: syncedAt, lastSyncDir: 'pull' });
+            notify('info', `Auto-sync: ${changed} perubahan dari Google Sheets diterapkan.`);
+          }
+        }
+      } catch (err) {
+        handleSheetsError(err, 'Gagal memeriksa perubahan di Google Sheets.', true);
+      } finally {
+        sheetsBusyRef.current = false;
+      }
+    };
+
+    const interval = window.setInterval(runAutoPull, 15_000);
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void runAutoPull();
+      }
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+    };
+  }, [
+    sheetsToken,
+    sheetsConfig.spreadsheetId,
+    sheetsConfig.autoSync,
+    applyPulledSheetData,
+    persistSheetsMeta,
+    handleSheetsError,
+    notify,
+  ]);
 
   const handleImportJsonWorkspace = async (payload: {
     config?: AppConfig;
@@ -728,17 +969,24 @@ function MainApplication() {
                 aria-label={tab.label}
                 className={`w-full flex items-center ${
                   sidebarCollapsed ? 'justify-center px-2' : 'gap-3 px-3.5'
-                } py-3 rounded-2xl text-xs font-bold transition-all cursor-pointer relative ${
+                } py-3 rounded-2xl text-xs font-bold transition-colors cursor-pointer relative ${
                   active
-                    ? 'bg-[var(--primary)] text-white shadow-lg shadow-blue-500/20'
+                    ? 'text-white'
                     : 'hover:bg-slate-500/10 theme-text-muted hover:text-[var(--text-main)]'
                 }`}
               >
-                <span className="shrink-0">{tab.icon}</span>
-                {!sidebarCollapsed && <span className="truncate">{tab.label}</span>}
+                {active && (
+                  <motion.span
+                    layoutId="sidebarActivePill"
+                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                    className="absolute inset-0 rounded-2xl bg-[var(--primary)] shadow-lg shadow-blue-500/25 -z-0"
+                  />
+                )}
+                <span className="shrink-0 relative z-10">{tab.icon}</span>
+                {!sidebarCollapsed && <span className="truncate relative z-10">{tab.label}</span>}
                 {tab.id === 'ticketing' && openTicketsCount > 0 && (
                   <span
-                    className={`${
+                    className={`relative z-10 ${
                       sidebarCollapsed ? 'absolute top-1.5 right-1.5 w-2 h-2 p-0' : 'ml-auto px-2 py-0.5'
                     } rounded-full bg-rose-500 text-white text-[10px] font-black tabular-nums`}
                   >
@@ -1004,7 +1252,7 @@ function MainApplication() {
               )}
 
               {activeTab === 'brosur' && (
-                <BrosurTab config={config} notify={notify} />
+                <BrosurTab config={config} sessionToken={sessionToken} notify={notify} />
               )}
 
               {activeTab === 'pengaturan' && (
@@ -1063,14 +1311,21 @@ function MainApplication() {
                 onClick={() => switchTab(tab.id)}
                 className={`relative flex flex-col items-center justify-center gap-1 min-h-[50px] px-1 rounded-xl text-[10px] font-bold transition-colors cursor-pointer ${
                   active
-                    ? 'text-[var(--primary)] bg-[color-mix(in_srgb,var(--primary)_10%,transparent)]'
+                    ? 'text-[var(--primary)]'
                     : 'theme-text-muted hover:bg-slate-500/10'
                 }`}
               >
-                <span className="shrink-0">{tab.icon}</span>
-                <span className="truncate max-w-full leading-none">{tab.shortLabel}</span>
+                {active && (
+                  <motion.span
+                    layoutId="bottomNavActivePill"
+                    transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                    className="absolute inset-0 rounded-xl bg-[color-mix(in_srgb,var(--primary)_12%,transparent)]"
+                  />
+                )}
+                <span className="shrink-0 relative z-10">{tab.icon}</span>
+                <span className="truncate max-w-full leading-none relative z-10">{tab.shortLabel}</span>
                 {tab.id === 'ticketing' && openTicketsCount > 0 && (
-                  <span className="absolute top-1.5 right-2 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center tabular-nums">
+                  <span className="absolute top-1.5 right-2 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center tabular-nums z-10">
                     {openTicketsCount}
                   </span>
                 )}
@@ -1109,8 +1364,10 @@ function MainApplication() {
 
 export default function App() {
   return (
-    <ErrorBoundary>
-      <MainApplication />
-    </ErrorBoundary>
+    <MotionConfig reducedMotion="user">
+      <ErrorBoundary>
+        <MainApplication />
+      </ErrorBoundary>
+    </MotionConfig>
   );
 }

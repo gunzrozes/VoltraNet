@@ -68,8 +68,16 @@ export const LoginView: React.FC<LoginViewProps> = ({
       notify('success', 'Login Google berhasil! Sinkronisasi Cloud aktif.');
       onGoogleSuccess();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Login Google dibatalkan.';
-      notify('error', msg);
+      const rawMsg = err instanceof Error ? err.message : 'Login Google dibatalkan.';
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/unauthorized-domain' || rawMsg.includes('auth/unauthorized-domain')) {
+        notify(
+          'error',
+          `Domain "${window.location.hostname}" belum diizinkan di Firebase Authentication. Tambahkan di Firebase Console → Authentication → Settings → Authorized domains.`
+        );
+      } else {
+        notify('error', rawMsg);
+      }
     } finally {
       setLoadingGoogle(false);
     }

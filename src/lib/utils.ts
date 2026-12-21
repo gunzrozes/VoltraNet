@@ -113,3 +113,66 @@ export async function authorizedFetch(
   }
   return fetch(url, { ...options, headers });
 }
+
+export async function safeParseJsonResponse<T = Record<string, unknown>>(
+  resp: Response,
+  fallbackError = 'Gagal membaca respons dari server.'
+): Promise<T> {
+  const contentType = resp.headers.get('content-type') || '';
+  if (!contentType.includes('application/json')) {
+    throw new Error(
+      'Layanan server backend tidak merespons (menerima HTML). Jika dibuka lewat GitHub Pages statis, fitur AI & MikroTik hanya aktif di URL Publish / server Node.js.'
+    );
+  }
+  const text = await resp.text();
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new Error(fallbackError);
+  }
+}
+
+export async function compressImageToDataUrl(
+  file: File,
+  maxSize = 256
+): Promise<string> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('File harus berupa gambar (PNG, JPG, WebP, atau SVG).');
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    throw new Error('Ukuran file logo maksimal 5 MB.');
+  }
+
+  return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const scale = Math.min(1, maxSize / Math.max(img.width || 1, img.height || 1));
+        const width = Math.max(1, Math.round((img.width || maxSize) * scale));
+        const height = Math.max(1, Math.round((img.height || maxSize) * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          throw new Error('Browser tidak mendukung pemrosesan gambar.');
+        }
+        ctx.clearRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+        const dataUrl = canvas.toDataURL('image/png');
+        resolve(dataUrl);
+      } catch (err) {
+        reject(err instanceof Error ? err : new Error('Gagal mengompres logo.'));
+      } finally {
+        URL.revokeObjectURL(objectUrl);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error('File gambar tidak dapat dibaca. Gunakan PNG, JPG, atau WebP.'));
+    };
+    img.src = objectUrl;
+  });
+}
+

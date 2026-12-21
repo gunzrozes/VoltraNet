@@ -18,7 +18,7 @@ import {
   TabId,
   TicketRecord,
 } from '../types/billing';
-import { authorizedFetch, getUnpaidMonthsUntilNow } from '../lib/utils';
+import { authorizedFetch, getUnpaidMonthsUntilNow, safeParseJsonResponse } from '../lib/utils';
 
 interface AiAssistantDrawerProps {
   config: AppConfig;
@@ -39,9 +39,9 @@ interface ChatMessage {
 
 const QUICK_PROMPTS = [
   'Daftar pelanggan menunggak & saran urutan penagihan?',
+  'Cara hubungkan MikroTik Push NAT tanpa IP publik?',
   'Optimasi Simple Queue & PCQ MikroTik untuk trafik padat?',
-  'Langkah diagnosa & solusi Loss Merah pada modem ONT?',
-  'Ringkasan kondisi jaringan & tiket gangguan aktif saat ini?',
+  'Cara kerja auto-sync 2 arah Google Sheets & upload logo?',
 ];
 
 export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
@@ -62,7 +62,7 @@ export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
     {
       id: 'welcome',
       role: 'model',
-      text: 'Halo Admin! Data jaringan MikroTik, tagihan, dan tiket aktif sudah tersinkron. Tanyakan analisis apa pun atau gunakan tombol aksi cepat di atas.',
+      text: `Halo Admin! Saya asisten resmi khusus untuk aplikasi ${config.appName}. Tanyakan seputar fitur aplikasi, data pelanggan/tagihan live, tiket gangguan, MikroTik REST/Push NAT, atau sinkronisasi Google Sheets.`,
     },
   ]);
   const listRef = useRef<HTMLDivElement | null>(null);
@@ -143,13 +143,17 @@ export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
           },
         }),
       });
-      const json = await resp.json();
-      if (!resp.ok || !json.success) {
+      const json = await safeParseJsonResponse<{ success?: boolean; answer?: string; error?: string }>(
+        resp,
+        'Gagal memproses jawaban Asisten AI.'
+      );
+      if (!resp.ok || !json.success || !json.answer) {
         throw new Error(json.error || 'Gagal mendapatkan jawaban asisten.');
       }
+      const answerText = json.answer;
       setMessages((prev) => [
         ...prev,
-        { id: `m-${Date.now()}`, role: 'model', text: json.answer },
+        { id: `m-${Date.now()}`, role: 'model', text: answerText },
       ]);
     } catch (err) {
       setMessages((prev) => [
@@ -175,12 +179,16 @@ export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
         method: 'POST',
         body: JSON.stringify({ config: config.mikrotik, action: 'FLUSH_DNS' }),
       });
-      const json = await resp.json();
+      const json = await safeParseJsonResponse<{ success?: boolean; message?: string; error?: string }>(
+        resp,
+        'Gagal membaca respons Flush DNS.'
+      );
       if (!resp.ok || !json.success) throw new Error(json.error || 'Gagal flush DNS');
-      notify('success', json.message);
+      const message = json.message || 'Cache DNS router berhasil dibersihkan.';
+      notify('success', message);
       setMessages((prev) => [
         ...prev,
-        { id: `act-${Date.now()}`, role: 'model', text: `Aksi dijalankan: ${json.message}` },
+        { id: `act-${Date.now()}`, role: 'model', text: `Aksi dijalankan: ${message}` },
       ]);
     } catch (err) {
       notify('error', err instanceof Error ? err.message : 'Gagal flush DNS MikroTik.');
@@ -203,14 +211,17 @@ export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
           actionTarget: nextAction,
         }),
       });
-      const json = await resp.json();
+      const json = await safeParseJsonResponse<{ success?: boolean; message?: string; error?: string }>(
+        resp,
+        'Gagal membaca respons isolir.'
+      );
       if (!resp.ok || !json.success) throw new Error(json.error || 'Gagal memproses isolir');
       await onSaveClient({
         ...c,
         isIsolated: nextAction === 'ISOLIR',
         isOnline: nextAction !== 'ISOLIR',
       });
-      notify('success', json.message);
+      notify('success', json.message || `Status ${c.name} diperbarui.`);
       setMessages((prev) => [
         ...prev,
         {
@@ -233,13 +244,17 @@ export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
   return (
     <>
       <motion.button
-        whileHover={{ scale: 1.04 }}
-        whileTap={{ scale: 0.96 }}
+        whileHover={{ scale: 1.05, y: -2 }}
+        whileTap={{ scale: 0.95 }}
         type="button"
         onClick={() => setOpen(true)}
-        className="fixed bottom-[calc(4.85rem+env(safe-area-inset-bottom))] lg:bottom-6 right-4 z-30 h-11 px-4 rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-white shadow-lg flex items-center gap-2 font-bold text-xs cursor-pointer whitespace-nowrap"
+        className="fixed bottom-[calc(4.85rem+env(safe-area-inset-bottom))] lg:bottom-6 right-4 z-30 h-11 px-4 rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-white shadow-xl shadow-blue-500/25 flex items-center gap-2 font-bold text-xs cursor-pointer whitespace-nowrap"
         aria-label="Buka Asisten Teknis AI"
       >
+        <span className="relative flex h-2 w-2 shrink-0">
+          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-300 opacity-80" />
+          <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400" />
+        </span>
         <Sparkles className="w-4 h-4 shrink-0" />
         <span className="hidden sm:inline">Asisten AI</span>
       </motion.button>
