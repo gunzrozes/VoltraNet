@@ -1,0 +1,430 @@
+import React, { useMemo, useState } from 'react';
+import { CheckCheck, Clock, Edit3, Headset, PlusCircle, Search, Wrench, X } from 'lucide-react';
+import { ClientRecord, TicketRecord, TicketStatus } from '../types/billing';
+
+interface TicketingTabProps {
+  clients: ClientRecord[];
+  tickets: TicketRecord[];
+  onSaveTicket: (ticket: TicketRecord) => Promise<void> | void;
+  notify: (type: 'success' | 'error' | 'info' | 'warning', text: string) => void;
+}
+
+export const TicketingTab: React.FC<TicketingTabProps> = ({
+  clients,
+  tickets,
+  onSaveTicket,
+  notify,
+}) => {
+  const [filterStatus, setFilterStatus] = useState<'Semua' | TicketStatus>('Semua');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [createOpen, setCreateOpen] = useState(false);
+  const [editingTicket, setEditingTicket] = useState<TicketRecord | null>(null);
+
+  const [newClientId, setNewClientId] = useState(clients[0]?.id || '');
+  const [newJenis, setNewJenis] = useState('Loss Merah');
+  const [newKet, setNewKet] = useState('');
+
+  const [editStatus, setEditStatus] = useState<TicketStatus>('Menunggu');
+  const [editSolusi, setEditSolusi] = useState('');
+
+  const stats = useMemo(() => {
+    return {
+      waiting: tickets.filter((t) => t.status === 'Menunggu').length,
+      process: tickets.filter((t) => t.status === 'Dikerjakan').length,
+      done: tickets.filter((t) => t.status === 'Selesai').length,
+    };
+  }, [tickets]);
+
+  const filtered = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return tickets.filter((t) => {
+      if (filterStatus !== 'Semua' && t.status !== filterStatus) return false;
+      if (!q) return true;
+      return (
+        t.ticketId.toLowerCase().includes(q) ||
+        t.clientName.toLowerCase().includes(q) ||
+        t.jenisKeluhan.toLowerCase().includes(q) ||
+        t.keterangan.toLowerCase().includes(q)
+      );
+    });
+  }, [tickets, filterStatus, searchQuery]);
+
+  const handleCreateSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const targetClient = clients.find((c) => c.id === (newClientId || clients[0]?.id));
+    if (!targetClient || !newKet.trim()) {
+      notify('error', 'Pilih pelanggan dan isi rincian keluhan.');
+      return;
+    }
+    const ticketId = `TKT-${Math.floor(100000 + Math.random() * 900000)}`;
+    await onSaveTicket({
+      ticketId,
+      clientId: targetClient.id,
+      clientName: targetClient.name,
+      jenisKeluhan: newJenis,
+      tglLapor: new Date().toLocaleString('id-ID'),
+      status: 'Menunggu',
+      keterangan: newKet.trim(),
+      solusi: '',
+    });
+    notify('success', `Tiket ${ticketId} berhasil dibuat!`);
+    setNewKet('');
+    setCreateOpen(false);
+  };
+
+  const handleSaveUpdate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingTicket) return;
+    await onSaveTicket({
+      ...editingTicket,
+      status: editStatus,
+      solusi: editSolusi.trim(),
+    });
+    notify('success', 'Status perbaikan tiket diperbarui!');
+    setEditingTicket(null);
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
+            Tiket Gangguan &amp; Perbaikan
+          </h2>
+          <p className="text-sm theme-text-muted mt-1">
+            Pencatatan keluhan teknis (Loss Merah, Kabel Putus, Internet Lambat) dan pelacakan penanganan.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            setNewClientId(clients[0]?.id || '');
+            setCreateOpen(true);
+          }}
+          className="px-4 py-2.5 rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0"
+        >
+          <PlusCircle className="w-4 h-4" /> Buat Tiket Manual
+        </button>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="theme-card border theme-border p-5 rounded-2xl flex items-center justify-between">
+          <div>
+            <p className="text-xs font-bold theme-text-muted uppercase">Tiket Menunggu</p>
+            <h3 className="text-2xl font-black text-amber-500 mt-1 tabular-nums">{stats.waiting}</h3>
+          </div>
+          <div className="w-11 h-11 bg-amber-500/10 text-amber-500 rounded-xl flex items-center justify-center">
+            <Clock className="w-5 h-5" />
+          </div>
+        </div>
+        <div className="theme-card border theme-border p-5 rounded-2xl flex items-center justify-between">
+          <div>
+            <p className="text-xs font-bold theme-text-muted uppercase">Sedang Dikerjakan</p>
+            <h3 className="text-2xl font-black text-blue-500 mt-1 tabular-nums">{stats.process}</h3>
+          </div>
+          <div className="w-11 h-11 bg-blue-500/10 text-blue-500 rounded-xl flex items-center justify-center">
+            <Wrench className="w-5 h-5" />
+          </div>
+        </div>
+        <div className="theme-card border theme-border p-5 rounded-2xl flex items-center justify-between">
+          <div>
+            <p className="text-xs font-bold theme-text-muted uppercase">Perbaikan Selesai</p>
+            <h3 className="text-2xl font-black text-emerald-500 mt-1 tabular-nums">{stats.done}</h3>
+          </div>
+          <div className="w-11 h-11 bg-emerald-500/10 text-emerald-500 rounded-xl flex items-center justify-center">
+            <CheckCheck className="w-5 h-5" />
+          </div>
+        </div>
+      </div>
+
+      <div className="theme-card border theme-border p-3 rounded-2xl flex flex-col sm:flex-row gap-3">
+        <div className="relative flex-1">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Cari ID tiket, nama pelanggan, atau keluhan..."
+            className="w-full pl-10 pr-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-900 border theme-border text-sm focus:outline-none focus:ring-2 focus:ring-[var(--primary)]"
+          />
+        </div>
+        <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl overflow-x-auto">
+          {(['Semua', 'Menunggu', 'Dikerjakan', 'Selesai'] as const).map((st) => (
+            <button
+              key={st}
+              type="button"
+              onClick={() => setFilterStatus(st)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                filterStatus === st
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'theme-text-muted'
+              }`}
+            >
+              {st}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Mobile Cards (< md) */}
+      <div className="grid grid-cols-1 gap-3 md:hidden">
+        {filtered.length === 0 ? (
+          <div className="theme-card border theme-border rounded-2xl p-8 text-center text-sm theme-text-muted">
+            Tidak ada tiket gangguan pada kategori ini.
+          </div>
+        ) : (
+          filtered.map((t) => (
+            <div key={t.ticketId} className="theme-card border theme-border rounded-2xl p-4 space-y-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="font-mono text-xs font-bold text-rose-500">{t.ticketId}</p>
+                  <p className="font-bold text-sm truncate">{t.clientName}</p>
+                  <p className="text-[11px] theme-text-muted">
+                    {t.jenisKeluhan} · {t.tglLapor}
+                  </p>
+                </div>
+                <span
+                  className={`text-xs font-bold shrink-0 ${
+                    t.status === 'Selesai'
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : t.status === 'Dikerjakan'
+                      ? 'text-blue-600 dark:text-blue-400'
+                      : 'text-amber-600 dark:text-amber-400'
+                  }`}
+                >
+                  {t.status}
+                </span>
+              </div>
+              <p className="text-xs leading-relaxed">{t.keterangan}</p>
+              {t.solusi && (
+                <p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                  Solusi: {t.solusi}
+                </p>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingTicket(t);
+                  setEditStatus(t.status);
+                  setEditSolusi(t.solusi || '');
+                }}
+                className="w-full py-2 rounded-xl bg-[var(--primary)] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Edit3 className="w-3.5 h-3.5" /> Update Status
+              </button>
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* Desktop Table (md+) */}
+      <div className="hidden md:block theme-card border theme-border rounded-2xl overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm whitespace-nowrap min-w-[850px]">
+            <thead className="bg-slate-50/70 dark:bg-slate-800/40 border-b theme-border">
+              <tr>
+                <th className="p-4 font-bold text-[11px] uppercase theme-text-muted">ID Tiket</th>
+                <th className="p-4 font-bold text-[11px] uppercase theme-text-muted">Pelanggan</th>
+                <th className="p-4 font-bold text-[11px] uppercase theme-text-muted">Jenis Keluhan</th>
+                <th className="p-4 font-bold text-[11px] uppercase theme-text-muted">Tgl Lapor</th>
+                <th className="p-4 font-bold text-[11px] uppercase theme-text-muted">Detail & Solusi</th>
+                <th className="p-4 font-bold text-[11px] uppercase theme-text-muted">Status</th>
+                <th className="p-4 font-bold text-[11px] uppercase theme-text-muted text-center">Aksi</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y theme-border">
+              {filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="p-8 text-center theme-text-muted">
+                    Tidak ada tiket gangguan pada kategori ini.
+                  </td>
+                </tr>
+              ) : (
+                filtered.map((t) => (
+                  <tr key={t.ticketId} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                    <td className="p-4 font-mono font-bold text-rose-500">{t.ticketId}</td>
+                    <td className="p-4 font-bold">
+                      {t.clientName}
+                      <div className="text-[11px] theme-text-muted font-mono font-normal">ID: {t.clientId}</div>
+                    </td>
+                    <td className="p-4 font-bold text-rose-500 text-xs">{t.jenisKeluhan}</td>
+                    <td className="p-4 text-xs theme-text-muted">{t.tglLapor}</td>
+                    <td className="p-4 max-w-xs whitespace-normal">
+                      <p className="text-xs font-medium">{t.keterangan}</p>
+                      {t.solusi && (
+                        <p className="text-[11px] text-emerald-500 font-bold mt-1">Solusi: {t.solusi}</p>
+                      )}
+                    </td>
+                    <td className="p-4">
+                      <span
+                        className={`text-xs font-bold ${
+                          t.status === 'Selesai'
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : t.status === 'Dikerjakan'
+                            ? 'text-blue-600 dark:text-blue-400'
+                            : 'text-amber-600 dark:text-amber-400'
+                        }`}
+                      >
+                        {t.status}
+                      </span>
+                    </td>
+                    <td className="p-4 text-center">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingTicket(t);
+                          setEditStatus(t.status);
+                          setEditSolusi(t.solusi || '');
+                        }}
+                        className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" /> Update
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* CREATE TICKET MODAL */}
+      {createOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 backdrop-blur-sm p-4">
+          <div className="w-full max-w-md theme-card border theme-border rounded-[2rem] shadow-2xl p-6 space-y-4">
+            <div className="flex justify-between items-center border-b theme-border pb-3">
+              <h3 className="font-bold text-lg text-rose-500 flex items-center gap-2">
+                <Headset className="w-5 h-5" /> Buat Tiket Gangguan
+              </h3>
+              <button
+                type="button"
+                onClick={() => setCreateOpen(false)}
+                className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleCreateSubmit} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold uppercase theme-text-muted mb-1">Pilih Pelanggan</label>
+                <select
+                  value={newClientId}
+                  onChange={(e) => setNewClientId(e.target.value)}
+                  className="w-full p-2.5 border theme-border rounded-xl bg-slate-100 dark:bg-slate-900 text-sm cursor-pointer"
+                >
+                  {clients.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} ({c.id} - {c.ip})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-bold uppercase theme-text-muted mb-1">Jenis Keluhan</label>
+                <select
+                  value={newJenis}
+                  onChange={(e) => setNewJenis(e.target.value)}
+                  className="w-full p-2.5 border theme-border rounded-xl bg-slate-100 dark:bg-slate-900 text-sm cursor-pointer"
+                >
+                  <option value="Loss Merah">Loss Merah (Kabel PON/FO bermasalah)</option>
+                  <option value="Kabel Putus">Kabel Fiber Putus</option>
+                  <option value="Internet Lambat">Internet Lambat / High Ping</option>
+                  <option value="Router Problem">Modem ONT/Router Restart/Mati</option>
+                  <option value="Lainnya">Lainnya</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-bold uppercase theme-text-muted mb-1">Detail Laporan</label>
+                <textarea
+                  rows={3}
+                  required
+                  value={newKet}
+                  onChange={(e) => setNewKet(e.target.value)}
+                  placeholder="Isikan rincian keluhan pelanggan..."
+                  className="w-full p-2.5 border theme-border rounded-xl bg-slate-100 dark:bg-slate-900 text-sm"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2 border-t theme-border">
+                <button
+                  type="button"
+                  onClick={() => setCreateOpen(false)}
+                  className="px-4 py-2 border theme-border text-xs font-bold rounded-xl cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 bg-rose-600 text-white text-xs font-bold rounded-xl cursor-pointer"
+                >
+                  Simpan Tiket
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* UPDATE TICKET MODAL */}
+      {editingTicket && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 backdrop-blur-sm p-4">
+          <div className="w-full max-w-md theme-card border theme-border rounded-[2rem] shadow-2xl p-6 space-y-4">
+            <div className="flex justify-between items-center border-b theme-border pb-3">
+              <h3 className="font-bold text-lg text-blue-500 flex items-center gap-2">
+                <Wrench className="w-5 h-5" /> Update Status Perbaikan
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingTicket(null)}
+                className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveUpdate} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold uppercase theme-text-muted mb-1">Status Baru</label>
+                <select
+                  value={editStatus}
+                  onChange={(e) => setEditStatus(e.target.value as TicketStatus)}
+                  className="w-full p-2.5 border theme-border rounded-xl bg-slate-100 dark:bg-slate-900 text-sm font-bold cursor-pointer"
+                >
+                  <option value="Menunggu">Menunggu</option>
+                  <option value="Dikerjakan">Dikerjakan</option>
+                  <option value="Selesai">Selesai</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-bold uppercase theme-text-muted mb-1">
+                  Solusi / Catatan Teknisi
+                </label>
+                <textarea
+                  rows={3}
+                  value={editSolusi}
+                  onChange={(e) => setEditSolusi(e.target.value)}
+                  placeholder="Contoh: Splicing ulang kabel FO, koneksi normal kembali."
+                  className="w-full p-2.5 border theme-border rounded-xl bg-slate-100 dark:bg-slate-900 text-sm"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2 border-t theme-border">
+                <button
+                  type="button"
+                  onClick={() => setEditingTicket(null)}
+                  className="px-4 py-2 border theme-border text-xs font-bold rounded-xl cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 bg-blue-600 text-white text-xs font-bold rounded-xl cursor-pointer"
+                >
+                  Simpan Perubahan
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

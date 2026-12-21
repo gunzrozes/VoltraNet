@@ -1,0 +1,327 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Connection validation document
+    match /test/connection {
+      allow get: if isSignedIn();
+    }
+
+    // Validation Helpers
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'biometricEnabled', 'biometricCredentialId', 'updatedAt'])
+        && data.uid is string && data.uid == userId && data.uid.size() <= 128
+        && data.email is string && data.email.size() <= 200
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 120))
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && (!('biometricEnabled' in data) || data.biometricEnabled is bool)
+        && (!('biometricCredentialId' in data) || (data.biometricCredentialId is string && data.biometricCredentialId.size() <= 512))
+        && data.updatedAt == request.time;
+    }
+
+    function isValidWorkspaceConfig(data, userId) {
+      return data.keys().hasAll(['ownerId', 'appName', 'theme', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'appName', 'logoUrl', 'theme', 'autoDarkMode', 'autoBackupInterval', 'fupAlertThreshold', 'payment', 'packages', 'mikrotik', 'telegram', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == userId && data.ownerId.size() <= 128
+        && data.appName is string && data.appName.size() >= 1 && data.appName.size() <= 80
+        && (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 500))
+        && data.theme in ['default', 'enterprise', 'cyberpunk', 'luxury', 'emerald']
+        && (!('autoDarkMode' in data) || data.autoDarkMode is bool)
+        && (!('autoBackupInterval' in data) || data.autoBackupInterval in ['off', 'hourly', 'daily', 'weekly'])
+        && (!('fupAlertThreshold' in data) || (data.fupAlertThreshold is number && data.fupAlertThreshold >= 10 && data.fupAlertThreshold <= 100))
+        && (!('payment' in data) || data.payment is map)
+        && (!('packages' in data) || (data.packages is list && data.packages.size() <= 50))
+        && (!('mikrotik' in data) || data.mikrotik is map)
+        && (!('telegram' in data) || data.telegram is map)
+        && data.updatedAt == request.time;
+    }
+
+    function isValidClient(data, userId, clientId) {
+      return data.keys().hasAll(['id', 'ownerId', 'name', 'ip', 'package', 'price', 'tipeAkun', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'name', 'ip', 'wa', 'tglPasang', 'package', 'price', 'period', 'tipeAkun', 'months', 'fupLimitGb', 'usedGb', 'maxUpload', 'maxDownload', 'isOnline', 'isIsolated', 'updatedAt'])
+        && data.id is string && data.id == clientId && isValidId(data.id)
+        && data.ownerId is string && data.ownerId == userId && data.ownerId.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.ip is string && data.ip.size() >= 1 && data.ip.size() <= 100
+        && (!('wa' in data) || (data.wa is string && data.wa.size() <= 32))
+        && (!('tglPasang' in data) || (data.tglPasang is string && data.tglPasang.size() <= 32))
+        && data.package is string && data.package.size() >= 1 && data.package.size() <= 120
+        && data.price is number && data.price >= 0
+        && (!('period' in data) || (data.period is string && data.period.size() <= 16))
+        && data.tipeAkun in ['Static', 'PPPoE', 'Hotspot']
+        && (!('months' in data) || data.months is map)
+        && (!('fupLimitGb' in data) || (data.fupLimitGb is number && data.fupLimitGb >= 0))
+        && (!('usedGb' in data) || (data.usedGb is number && data.usedGb >= 0))
+        && (!('maxUpload' in data) || (data.maxUpload is string && data.maxUpload.size() <= 32))
+        && (!('maxDownload' in data) || (data.maxDownload is string && data.maxDownload.size() <= 32))
+        && (!('isOnline' in data) || data.isOnline is bool)
+        && (!('isIsolated' in data) || data.isIsolated is bool)
+        && data.updatedAt == request.time;
+    }
+
+    function isValidTicket(data, userId, ticketId) {
+      return data.keys().hasAll(['ticketId', 'ownerId', 'clientId', 'clientName', 'jenisKeluhan', 'status', 'updatedAt'])
+        && data.keys().hasOnly(['ticketId', 'ownerId', 'clientId', 'clientName', 'jenisKeluhan', 'tglLapor', 'status', 'keterangan', 'solusi', 'updatedAt'])
+        && data.ticketId is string && data.ticketId == ticketId && isValidId(data.ticketId)
+        && data.ownerId is string && data.ownerId == userId && data.ownerId.size() <= 128
+        && data.clientId is string && data.clientId.size() >= 1 && data.clientId.size() <= 128
+        && data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 120
+        && data.jenisKeluhan is string && data.jenisKeluhan.size() >= 1 && data.jenisKeluhan.size() <= 100
+        && (!('tglLapor' in data) || (data.tglLapor is string && data.tglLapor.size() <= 64))
+        && data.status in ['Menunggu', 'Dikerjakan', 'Selesai']
+        && (!('keterangan' in data) || (data.keterangan is string && data.keterangan.size() <= 1000))
+        && (!('solusi' in data) || (data.solusi is string && data.solusi.size() <= 1000))
+        && data.updatedAt == request.time;
+    }
+
+    function isValidExpense(data, userId, expenseId) {
+      return data.keys().hasAll(['id', 'ownerId', 'date', 'desc', 'amount', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'date', 'desc', 'amount', 'updatedAt'])
+        && data.id is string && data.id == expenseId && isValidId(data.id)
+        && data.ownerId is string && data.ownerId == userId && data.ownerId.size() <= 128
+        && data.date is string && data.date.size() <= 32
+        && data.desc is string && data.desc.size() >= 1 && data.desc.size() <= 200
+        && data.amount is number && data.amount >= 0
+        && data.updatedAt == request.time;
+    }
+
+    function isValidOdp(data, userId, odpId) {
+      return data.keys().hasAll(['id', 'ownerId', 'name', 'lat', 'lng', 'totalPort', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'name', 'lat', 'lng', 'totalPort', 'usedPort', 'updatedAt'])
+        && data.id is string && data.id == odpId && isValidId(data.id)
+        && data.ownerId is string && data.ownerId == userId && data.ownerId.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.lat is number && data.lng is number
+        && data.totalPort is number && data.totalPort >= 1 && data.totalPort <= 256
+        && (!('usedPort' in data) || (data.usedPort is number && data.usedPort >= 0))
+        && data.updatedAt == request.time;
+    }
+
+    function isValidGisClient(data, userId, gisClientId) {
+      return data.keys().hasAll(['id', 'ownerId', 'name', 'lat', 'lng', 'status', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'name', 'ip', 'lat', 'lng', 'status', 'odpId', 'updatedAt'])
+        && data.id is string && data.id == gisClientId && isValidId(data.id)
+        && data.ownerId is string && data.ownerId == userId && data.ownerId.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && (!('ip' in data) || (data.ip is string && data.ip.size() <= 100))
+        && data.lat is number && data.lng is number
+        && data.status in ['ONLINE', 'OFFLINE']
+        && (!('odpId' in data) || (data.odpId is string && data.odpId.size() <= 128))
+        && data.updatedAt == request.time;
+    }
+
+    function isValidBackup(data, userId, backupId) {
+      return data.keys().hasAll(['id', 'ownerId', 'label', 'backupType', 'payload', 'createdAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'label', 'backupType', 'clientCount', 'ticketCount', 'payload', 'createdAt'])
+        && data.id is string && data.id == backupId && isValidId(data.id)
+        && data.ownerId is string && data.ownerId == userId && data.ownerId.size() <= 128
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 120
+        && data.backupType in ['auto', 'manual']
+        && (!('clientCount' in data) || (data.clientCount is number && data.clientCount >= 0))
+        && (!('ticketCount' in data) || (data.ticketCount is number && data.ticketCount >= 0))
+        && data.payload is map
+        && data.createdAt == request.time;
+    }
+
+    function isValidAlert(data, userId, alertId) {
+      return data.keys().hasAll(['id', 'ownerId', 'clientId', 'clientName', 'usedGb', 'limitGb', 'severity', 'read', 'createdAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'clientId', 'clientName', 'usedGb', 'limitGb', 'severity', 'read', 'createdAt'])
+        && data.id is string && data.id == alertId && isValidId(data.id)
+        && data.ownerId is string && data.ownerId == userId && data.ownerId.size() <= 128
+        && data.clientId is string && data.clientId.size() <= 128
+        && data.clientName is string && data.clientName.size() <= 120
+        && data.usedGb is number && data.usedGb >= 0
+        && data.limitGb is number && data.limitGb >= 0
+        && data.severity in ['warning', 'exceeded']
+        && data.read is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPortalInvoice(data, clientId) {
+      return data.keys().hasAll(['clientId', 'ownerId', 'name', 'package', 'price', 'updatedAt'])
+        && data.keys().hasOnly(['clientId', 'ownerId', 'name', 'package', 'price', 'period', 'dueDay', 'tipeAkun', 'months', 'appName', 'bankSummary', 'walletSummary', 'updatedAt'])
+        && data.clientId is string && data.clientId == clientId && isValidId(data.clientId)
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.package is string && data.package.size() >= 1 && data.package.size() <= 120
+        && data.price is number && data.price >= 0
+        && (!('period' in data) || (data.period is string && data.period.size() <= 16))
+        && (!('dueDay' in data) || (data.dueDay is string && data.dueDay.size() <= 8))
+        && (!('tipeAkun' in data) || data.tipeAkun in ['Static', 'PPPoE', 'Hotspot'])
+        && (!('months' in data) || data.months is map)
+        && (!('appName' in data) || (data.appName is string && data.appName.size() <= 80))
+        && (!('bankSummary' in data) || (data.bankSummary is string && data.bankSummary.size() <= 200))
+        && (!('walletSummary' in data) || (data.walletSummary is string && data.walletSummary.size() <= 200))
+        && data.updatedAt == request.time;
+    }
+
+    function isValidPortalTicket(data, ticketId) {
+      return data.keys().hasAll(['ticketId', 'ownerId', 'clientId', 'clientName', 'jenisKeluhan', 'keterangan', 'status', 'createdAt'])
+        && data.keys().hasOnly(['ticketId', 'ownerId', 'clientId', 'clientName', 'jenisKeluhan', 'keterangan', 'status', 'createdAt'])
+        && data.ticketId is string && data.ticketId == ticketId && isValidId(data.ticketId)
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.clientId is string && isValidId(data.clientId)
+        && data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 120
+        && data.jenisKeluhan is string && data.jenisKeluhan.size() >= 1 && data.jenisKeluhan.size() <= 100
+        && data.keterangan is string && data.keterangan.size() >= 1 && data.keterangan.size() <= 1000
+        && data.status == 'Menunggu'
+        && data.createdAt == request.time;
+    }
+
+    // Users collection
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId) && isOwner(userId) && isValidUserProfile(incoming(), userId);
+      allow update: if isValidId(userId) && isOwner(userId) && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'biometricEnabled', 'biometricCredentialId', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Workspace subtree (Strictly isolated per verified owner)
+    match /workspaces/{userId} {
+      allow read, write: if false;
+
+      match /config/{configId} {
+        allow get: if isValidId(configId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(configId) && isOwner(userId) && isValidWorkspaceConfig(incoming(), userId);
+        allow update: if isValidId(configId) && isOwner(userId) && isValidWorkspaceConfig(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().diff(existing()).affectedKeys().hasOnly(['appName', 'logoUrl', 'theme', 'autoDarkMode', 'autoBackupInterval', 'fupAlertThreshold', 'payment', 'packages', 'mikrotik', 'telegram', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      match /clients/{clientId} {
+        allow get: if isValidId(clientId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(clientId) && isOwner(userId) && isValidClient(incoming(), userId, clientId);
+        allow update: if isValidId(clientId) && isOwner(userId) && isValidClient(incoming(), userId, clientId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'ip', 'wa', 'tglPasang', 'package', 'price', 'period', 'tipeAkun', 'months', 'fupLimitGb', 'usedGb', 'maxUpload', 'maxDownload', 'isOnline', 'isIsolated', 'updatedAt']);
+        allow delete: if isValidId(clientId) && isOwner(userId);
+      }
+
+      match /tickets/{ticketId} {
+        allow get: if isValidId(ticketId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(ticketId) && isOwner(userId) && isValidTicket(incoming(), userId, ticketId);
+        allow update: if isValidId(ticketId) && isOwner(userId) && isValidTicket(incoming(), userId, ticketId)
+          && incoming().ticketId == existing().ticketId
+          && incoming().ownerId == existing().ownerId
+          && incoming().clientId == existing().clientId
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'solusi', 'keterangan', 'jenisKeluhan', 'updatedAt']);
+        allow delete: if isValidId(ticketId) && isOwner(userId);
+      }
+
+      match /expenses/{expenseId} {
+        allow get: if isValidId(expenseId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(expenseId) && isOwner(userId) && isValidExpense(incoming(), userId, expenseId);
+        allow update: if isValidId(expenseId) && isOwner(userId) && isValidExpense(incoming(), userId, expenseId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().diff(existing()).affectedKeys().hasOnly(['date', 'desc', 'amount', 'updatedAt']);
+        allow delete: if isValidId(expenseId) && isOwner(userId);
+      }
+
+      match /odps/{odpId} {
+        allow get: if isValidId(odpId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(odpId) && isOwner(userId) && isValidOdp(incoming(), userId, odpId);
+        allow update: if isValidId(odpId) && isOwner(userId) && isValidOdp(incoming(), userId, odpId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'lat', 'lng', 'totalPort', 'usedPort', 'updatedAt']);
+        allow delete: if isValidId(odpId) && isOwner(userId);
+      }
+
+      match /gisClients/{gisClientId} {
+        allow get: if isValidId(gisClientId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(gisClientId) && isOwner(userId) && isValidGisClient(incoming(), userId, gisClientId);
+        allow update: if isValidId(gisClientId) && isOwner(userId) && isValidGisClient(incoming(), userId, gisClientId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'ip', 'lat', 'lng', 'status', 'odpId', 'updatedAt']);
+        allow delete: if isValidId(gisClientId) && isOwner(userId);
+      }
+
+      match /backups/{backupId} {
+        allow get: if isValidId(backupId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(backupId) && isOwner(userId) && isValidBackup(incoming(), userId, backupId);
+        allow update: if false;
+        allow delete: if isValidId(backupId) && isOwner(userId);
+      }
+
+      match /alerts/{alertId} {
+        allow get: if isValidId(alertId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(alertId) && isOwner(userId)
+          && isValidAlert(incoming(), userId, alertId)
+          && incoming().createdAt == request.time;
+        allow update: if isValidId(alertId) && isOwner(userId)
+          && isValidAlert(incoming(), userId, alertId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+        allow delete: if isValidId(alertId) && isOwner(userId);
+      }
+    }
+
+    // Non-PII Client Portal Lookup (single-doc get by exact clientId only, never list)
+    match /portal_invoices/{clientId} {
+      allow get: if isValidId(clientId);
+      allow list: if false;
+      allow create: if isValidId(clientId) && isSignedIn() && isValidPortalInvoice(incoming(), clientId);
+      allow update: if isValidId(clientId) && isSignedIn() && existing().ownerId == request.auth.uid
+        && isValidPortalInvoice(incoming(), clientId)
+        && incoming().clientId == existing().clientId
+        && incoming().ownerId == existing().ownerId
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'package', 'price', 'period', 'dueDay', 'tipeAkun', 'months', 'appName', 'bankSummary', 'walletSummary', 'updatedAt']);
+      allow delete: if isValidId(clientId) && isSignedIn() && existing().ownerId == request.auth.uid;
+    }
+
+    // Public Trouble Ticket Submission (must reference a valid portal_invoice)
+    match /portal_tickets/{ticketId} {
+      allow get: if isValidId(ticketId) && isSignedIn() && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isValidId(ticketId) && isValidPortalTicket(incoming(), ticketId)
+        && exists(/databases/$(database)/documents/portal_invoices/$(incoming().clientId))
+        && get(/databases/$(database)/documents/portal_invoices/$(incoming().clientId)).data.ownerId == incoming().ownerId;
+      allow update: if false;
+      allow delete: if isValidId(ticketId) && isSignedIn() && existing().ownerId == request.auth.uid;
+    }
+  }
+}

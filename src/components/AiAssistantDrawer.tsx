@@ -1,0 +1,418 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import {
+  Ban,
+  Bot,
+  Flame,
+  Headset,
+  Megaphone,
+  Send,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  AppConfig,
+  ClientRecord,
+  MikroTikTelemetry,
+  TabId,
+  TicketRecord,
+} from '../types/billing';
+import { authorizedFetch, getUnpaidMonthsUntilNow } from '../lib/utils';
+
+interface AiAssistantDrawerProps {
+  config: AppConfig;
+  sessionToken: string | null;
+  clients: ClientRecord[];
+  tickets: TicketRecord[];
+  telemetry: MikroTikTelemetry;
+  onNavigateTab: (tab: TabId) => void;
+  onSaveClient: (client: ClientRecord) => Promise<void> | void;
+  notify: (type: 'success' | 'error' | 'info' | 'warning', text: string) => void;
+}
+
+interface ChatMessage {
+  id: string;
+  role: 'user' | 'model';
+  text: string;
+}
+
+const QUICK_PROMPTS = [
+  'Daftar pelanggan menunggak & saran urutan penagihan?',
+  'Optimasi Simple Queue & PCQ MikroTik untuk trafik padat?',
+  'Langkah diagnosa & solusi Loss Merah pada modem ONT?',
+  'Ringkasan kondisi jaringan & tiket gangguan aktif saat ini?',
+];
+
+export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
+  config,
+  sessionToken,
+  clients,
+  tickets,
+  telemetry,
+  onNavigateTab,
+  onSaveClient,
+  notify,
+}) => {
+  const [open, setOpen] = useState(false);
+  const [input, setInput] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [runningAction, setRunningAction] = useState<string | null>(null);
+  const [messages, setMessages] = useState<ChatMessage[]>([
+    {
+      id: 'welcome',
+      role: 'model',
+      text: 'Halo Admin! Data jaringan MikroTik, tagihan, dan tiket aktif sudah tersinkron. Tanyakan analisis apa pun atau gunakan tombol aksi cepat di atas.',
+    },
+  ]);
+  const listRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (listRef.current) {
+      listRef.current.scrollTop = listRef.current.scrollHeight;
+    }
+  }, [messages, loading, open]);
+
+  // Precompute live context metrics matching server AssistantContext
+  const liveStats = useMemo(() => {
+    const unpaidClientsList = clients.filter((c) => getUnpaidMonthsUntilNow(c).length > 0);
+    const openTicketsList = tickets.filter((t) => t.status !== 'Selesai');
+    const rxMbps = (telemetry.rx / 1_000_000).toFixed(2);
+    const txMbps = (telemetry.tx / 1_000_000).toFixed(2);
+
+    return {
+      unpaidClientsList,
+      openTicketsList,
+      rxMbps,
+      txMbps,
+    };
+  }, [clients, tickets, telemetry.rx, telemetry.tx]);
+
+  const sendQuestion = async (questionText: string) => {
+    const q = questionText.trim();
+    if (!q || loading) return;
+
+    const userMsg: ChatMessage = {
+      id: `u-${Date.now()}`,
+      role: 'user',
+      text: q,
+    };
+    const nextHistory = [...messages, userMsg];
+    setMessages(nextHistory);
+    setInput('');
+    setLoading(true);
+
+    try {
+      const resp = await authorizedFetch('/api/ai/assistant', sessionToken, {
+        method: 'POST',
+        body: JSON.stringify({
+          question: q,
+          history: nextHistory
+            .filter((m) => m.id !== 'welcome')
+            .slice(-8)
+            .map((m) => ({ role: m.role, text: m.text })),
+          context: {
+            appName: config.appName,
+            totalClients: clients.length,
+            unpaidClients: liveStats.unpaidClientsList.length,
+            openTickets: liveStats.openTicketsList.length,
+            routerConnected: telemetry.isConnected,
+            routerSource: telemetry.source,
+            cpuLoad: telemetry.cpu,
+            ramUsage: telemetry.mem,
+            rxMbps: liveStats.rxMbps,
+            txMbps: liveStats.txMbps,
+            clientsSummary: clients.slice(0, 30).map((c) => ({
+              id: c.id,
+              name: c.name,
+              ip: c.ip,
+              tipeAkun: c.tipeAkun,
+              package: c.package,
+              usedGb: c.usedGb,
+              unpaidMonths: getUnpaidMonthsUntilNow(c).length,
+              isIsolated: c.isIsolated,
+              isOnline: c.isOnline,
+            })),
+            ticketsSummary: liveStats.openTicketsList.slice(0, 15).map((t) => ({
+              ticketId: t.ticketId,
+              clientName: t.clientName,
+              jenisKeluhan: t.jenisKeluhan,
+              status: t.status,
+              keterangan: t.keterangan,
+            })),
+          },
+        }),
+      });
+      const json = await resp.json();
+      if (!resp.ok || !json.success) {
+        throw new Error(json.error || 'Gagal mendapatkan jawaban asisten.');
+      }
+      setMessages((prev) => [
+        ...prev,
+        { id: `m-${Date.now()}`, role: 'model', text: json.answer },
+      ]);
+    } catch (err) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `err-${Date.now()}`,
+          role: 'model',
+          text:
+            err instanceof Error
+              ? `Maaf, terjadi kendala: ${err.message}`
+              : 'Maaf, asisten sedang tidak dapat dihubungi.',
+        },
+      ]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleFlushDnsQuick = async () => {
+    setRunningAction('dns');
+    try {
+      const resp = await authorizedFetch('/api/mikrotik/control', sessionToken, {
+        method: 'POST',
+        body: JSON.stringify({ config: config.mikrotik, action: 'FLUSH_DNS' }),
+      });
+      const json = await resp.json();
+      if (!resp.ok || !json.success) throw new Error(json.error || 'Gagal flush DNS');
+      notify('success', json.message);
+      setMessages((prev) => [
+        ...prev,
+        { id: `act-${Date.now()}`, role: 'model', text: `Aksi dijalankan: ${json.message}` },
+      ]);
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal flush DNS MikroTik.');
+    } finally {
+      setRunningAction(null);
+    }
+  };
+
+  const handleIsolirSingleQuick = async (c: ClientRecord) => {
+    setRunningAction(`iso-${c.id}`);
+    const nextAction: 'ISOLIR' | 'UNISOLIR' = c.isIsolated ? 'UNISOLIR' : 'ISOLIR';
+    try {
+      const resp = await authorizedFetch('/api/mikrotik/isolir', sessionToken, {
+        method: 'POST',
+        body: JSON.stringify({
+          config: config.mikrotik,
+          clientId: c.id,
+          tipeAkun: c.tipeAkun,
+          ipOrUser: c.ip,
+          actionTarget: nextAction,
+        }),
+      });
+      const json = await resp.json();
+      if (!resp.ok || !json.success) throw new Error(json.error || 'Gagal memproses isolir');
+      await onSaveClient({
+        ...c,
+        isIsolated: nextAction === 'ISOLIR',
+        isOnline: nextAction !== 'ISOLIR',
+      });
+      notify('success', json.message);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `act-${Date.now()}`,
+          role: 'model',
+          text: `Status ${c.name} (${c.ip}) diperbarui menjadi ${
+            nextAction === 'ISOLIR' ? 'Terisolir' : 'Aktif'
+          }.`,
+        },
+      ]);
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal memproses perintah isolir.');
+    } finally {
+      setRunningAction(null);
+    }
+  };
+
+  const topUnpaid = liveStats.unpaidClientsList[0] || null;
+
+  return (
+    <>
+      <motion.button
+        whileHover={{ scale: 1.04 }}
+        whileTap={{ scale: 0.96 }}
+        type="button"
+        onClick={() => setOpen(true)}
+        className="fixed bottom-20 lg:bottom-6 right-4 z-30 h-11 px-4 rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-white shadow-lg flex items-center gap-2 font-bold text-xs cursor-pointer whitespace-nowrap"
+        aria-label="Buka Asisten Teknis AI"
+      >
+        <Sparkles className="w-4 h-4 shrink-0" />
+        <span className="hidden sm:inline">Asisten AI</span>
+      </motion.button>
+
+      <AnimatePresence>
+        {open && (
+          <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/50 backdrop-blur-xs">
+            <div className="flex-1" onClick={() => setOpen(false)} />
+            <motion.aside
+              initial={{ x: '100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '100%' }}
+              transition={{ type: 'spring', damping: 28, stiffness: 300 }}
+              className="w-full max-w-md h-full bg-white dark:bg-slate-900 border-l theme-border shadow-2xl flex flex-col"
+            >
+              {/* Header */}
+              <div className="p-4 border-b theme-border flex items-center justify-between">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-[var(--primary)] text-white flex items-center justify-center shrink-0">
+                    <Bot className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="font-bold text-sm truncate">Asisten Jaringan &amp; Billing</h3>
+                    <p className="text-[11px] theme-text-muted tabular-nums truncate">
+                      CPU {telemetry.cpu}% · RX {liveStats.rxMbps} Mbps · {liveStats.unpaidClientsList.length} nunggak · {liveStats.openTicketsList.length} tiket
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setMessages((prev) => prev.slice(0, 1))}
+                    className="p-2 rounded-lg theme-text-muted hover:text-rose-500 cursor-pointer"
+                    title="Bersihkan percakapan"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOpen(false)}
+                    className="p-2 rounded-lg theme-text-muted hover:text-rose-500 cursor-pointer"
+                    aria-label="Tutup asisten"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Contextual Quick Actions */}
+              <div className="p-3 border-b theme-border bg-slate-50 dark:bg-slate-900/60 space-y-2">
+                <p className="text-[11px] font-semibold theme-text-muted">
+                  Aksi Cepat dari Data Live
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    disabled={runningAction === 'dns'}
+                    onClick={handleFlushDnsQuick}
+                    className="px-2.5 py-1.5 rounded-lg border theme-border bg-white dark:bg-slate-800 hover:border-blue-500 text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <Flame className="w-3.5 h-3.5 text-blue-500" />
+                    Flush DNS
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpen(false);
+                      onNavigateTab('broadcast');
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg border theme-border bg-white dark:bg-slate-800 hover:border-emerald-500 text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <Megaphone className="w-3.5 h-3.5 text-emerald-500" />
+                    Broadcast ({liveStats.unpaidClientsList.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpen(false);
+                      onNavigateTab('ticketing');
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg border theme-border bg-white dark:bg-slate-800 hover:border-rose-500 text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <Headset className="w-3.5 h-3.5 text-rose-500" />
+                    Tiket ({liveStats.openTicketsList.length})
+                  </button>
+                </div>
+
+                {topUnpaid && (
+                  <div className="pt-1 flex items-center justify-between gap-2 text-[11px]">
+                    <span className="text-rose-600 dark:text-rose-400 font-semibold truncate">
+                      Nunggak: {topUnpaid.name} ({getUnpaidMonthsUntilNow(topUnpaid).length} bln)
+                    </span>
+                    <button
+                      type="button"
+                      disabled={runningAction === `iso-${topUnpaid.id}`}
+                      onClick={() => handleIsolirSingleQuick(topUnpaid)}
+                      className="px-2 py-1 rounded-md bg-rose-600 text-white font-semibold flex items-center gap-1 shrink-0 cursor-pointer whitespace-nowrap"
+                    >
+                      <Ban className="w-3 h-3" />
+                      {topUnpaid.isIsolated ? 'Buka Isolir' : 'Isolir'}
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Prompt Suggestions */}
+              <div className="px-3 py-2 border-b theme-border flex gap-1.5 overflow-x-auto">
+                {QUICK_PROMPTS.map((qp, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => sendQuestion(qp)}
+                    className="px-2.5 py-1.5 rounded-lg border theme-border hover:border-[var(--primary)] text-[11px] font-medium whitespace-nowrap cursor-pointer shrink-0"
+                  >
+                    {qp}
+                  </button>
+                ))}
+              </div>
+
+              {/* Chat Messages */}
+              <div ref={listRef} className="flex-1 overflow-y-auto p-4 space-y-3">
+                {messages.map((m) => (
+                  <div
+                    key={m.id}
+                    className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
+                  >
+                    <div
+                      className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap ${
+                        m.role === 'user'
+                          ? 'bg-[var(--primary)] text-white rounded-br-sm font-medium'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 rounded-bl-sm border theme-border'
+                      }`}
+                    >
+                      {m.text}
+                    </div>
+                  </div>
+                ))}
+                {loading && (
+                  <div className="flex justify-start">
+                    <div className="px-3.5 py-2.5 rounded-2xl bg-slate-100 dark:bg-slate-800 text-xs font-medium theme-text-muted">
+                      Menganalisis data live jaringan...
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Input */}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  sendQuestion(input);
+                }}
+                className="p-3 border-t theme-border flex gap-2"
+              >
+                <input
+                  type="text"
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  placeholder="Tanya soal MikroTik, tagihan, atau gangguan..."
+                  className="flex-1 px-3 py-2 rounded-xl border theme-border bg-slate-50 dark:bg-slate-800 text-xs focus:outline-none focus:ring-2 focus:ring-[var(--primary)]"
+                />
+                <button
+                  type="submit"
+                  disabled={loading || !input.trim()}
+                  className="px-3.5 py-2 rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-white font-bold text-xs flex items-center gap-1.5 disabled:opacity-50 cursor-pointer shrink-0"
+                >
+                  <Send className="w-4 h-4" />
+                </button>
+              </form>
+            </motion.aside>
+          </div>
+        )}
+      </AnimatePresence>
+    </>
+  );
+};

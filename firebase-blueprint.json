@@ -1,0 +1,246 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile and biometric metadata",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "biometricEnabled": { "type": "boolean" },
+        "biometricCredentialId": { "type": "string", "maxLength": 512 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "WorkspaceConfig": {
+      "title": "WorkspaceConfig",
+      "description": "Workspace branding, theme, payment accounts, packages, MikroTik, Telegram, and backup schedule",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "appName": { "type": "string", "maxLength": 80 },
+        "logoUrl": { "type": "string", "maxLength": 500 },
+        "theme": { "type": "string", "enum": ["default", "enterprise", "cyberpunk", "luxury", "emerald"] },
+        "autoDarkMode": { "type": "boolean" },
+        "autoBackupInterval": { "type": "string", "enum": ["off", "hourly", "daily", "weekly"] },
+        "fupAlertThreshold": { "type": "number" },
+        "payment": { "type": "object" },
+        "packages": { "type": "array" },
+        "mikrotik": { "type": "object" },
+        "telegram": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "appName", "theme", "updatedAt"]
+    },
+    "ClientRecord": {
+      "title": "ClientRecord",
+      "description": "ISP client subscription, bandwidth profile, and monthly payment ledger",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "ip": { "type": "string", "maxLength": 100 },
+        "wa": { "type": "string", "maxLength": 32 },
+        "tglPasang": { "type": "string", "maxLength": 32 },
+        "package": { "type": "string", "maxLength": 120 },
+        "price": { "type": "number" },
+        "period": { "type": "string", "maxLength": 16 },
+        "tipeAkun": { "type": "string", "enum": ["Static", "PPPoE", "Hotspot"] },
+        "months": { "type": "object" },
+        "fupLimitGb": { "type": "number" },
+        "usedGb": { "type": "number" },
+        "maxUpload": { "type": "string", "maxLength": 32 },
+        "maxDownload": { "type": "string", "maxLength": 32 },
+        "isOnline": { "type": "boolean" },
+        "isIsolated": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "name", "ip", "package", "price", "tipeAkun", "updatedAt"]
+    },
+    "TicketRecord": {
+      "title": "TicketRecord",
+      "description": "Technical trouble ticket for ISP clients",
+      "type": "object",
+      "properties": {
+        "ticketId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "clientId": { "type": "string", "maxLength": 128 },
+        "clientName": { "type": "string", "maxLength": 120 },
+        "jenisKeluhan": { "type": "string", "maxLength": 100 },
+        "tglLapor": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["Menunggu", "Dikerjakan", "Selesai"] },
+        "keterangan": { "type": "string", "maxLength": 1000 },
+        "solusi": { "type": "string", "maxLength": 1000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ticketId", "ownerId", "clientId", "clientName", "jenisKeluhan", "status", "updatedAt"]
+    },
+    "ExpenseRecord": {
+      "title": "ExpenseRecord",
+      "description": "Operational expense entry",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "date": { "type": "string", "maxLength": 32 },
+        "desc": { "type": "string", "maxLength": 200 },
+        "amount": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "date", "desc", "amount", "updatedAt"]
+    },
+    "OdpNode": {
+      "title": "OdpNode",
+      "description": "Optical Distribution Point node on GIS map",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "totalPort": { "type": "number" },
+        "usedPort": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "name", "lat", "lng", "totalPort", "updatedAt"]
+    },
+    "GisClientMarker": {
+      "title": "GisClientMarker",
+      "description": "Client geographic coordinate linked to an ODP",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "ip": { "type": "string", "maxLength": 100 },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "status": { "type": "string", "enum": ["ONLINE", "OFFLINE"] },
+        "odpId": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "name", "lat", "lng", "status", "updatedAt"]
+    },
+    "CloudBackup": {
+      "title": "CloudBackup",
+      "description": "Periodic cloud snapshot metadata and compressed state",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "label": { "type": "string", "maxLength": 120 },
+        "backupType": { "type": "string", "enum": ["auto", "manual"] },
+        "clientCount": { "type": "number" },
+        "ticketCount": { "type": "number" },
+        "payload": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "label", "backupType", "payload", "createdAt"]
+    },
+    "QuotaAlert": {
+      "title": "QuotaAlert",
+      "description": "Data usage quota alert notification",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "clientId": { "type": "string", "maxLength": 128 },
+        "clientName": { "type": "string", "maxLength": 120 },
+        "usedGb": { "type": "number" },
+        "limitGb": { "type": "number" },
+        "severity": { "type": "string", "enum": ["warning", "exceeded"] },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "clientId", "clientName", "usedGb", "limitGb", "severity", "read", "createdAt"]
+    },
+    "PortalInvoice": {
+      "title": "PortalInvoice",
+      "description": "Non-PII public client billing summary looked up by exact ID",
+      "type": "object",
+      "properties": {
+        "clientId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "package": { "type": "string", "maxLength": 120 },
+        "price": { "type": "number" },
+        "period": { "type": "string", "maxLength": 16 },
+        "dueDay": { "type": "string", "maxLength": 8 },
+        "tipeAkun": { "type": "string", "enum": ["Static", "PPPoE", "Hotspot"] },
+        "months": { "type": "object" },
+        "appName": { "type": "string", "maxLength": 80 },
+        "bankSummary": { "type": "string", "maxLength": 200 },
+        "walletSummary": { "type": "string", "maxLength": 200 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clientId", "ownerId", "name", "package", "price", "updatedAt"]
+    },
+    "PortalTicket": {
+      "title": "PortalTicket",
+      "description": "Publicly submitted trouble ticket routed to workspace owner",
+      "type": "object",
+      "properties": {
+        "ticketId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "clientId": { "type": "string", "maxLength": 128 },
+        "clientName": { "type": "string", "maxLength": 120 },
+        "jenisKeluhan": { "type": "string", "maxLength": 100 },
+        "keterangan": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["Menunggu"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ticketId", "ownerId", "clientId", "clientName", "jenisKeluhan", "keterangan", "status", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profile and biometric credential metadata"
+    },
+    "/workspaces/{userId}/config/{configId}": {
+      "schema": { "$ref": "#/entities/WorkspaceConfig" },
+      "description": "Workspace configuration document"
+    },
+    "/workspaces/{userId}/clients/{clientId}": {
+      "schema": { "$ref": "#/entities/ClientRecord" },
+      "description": "Client subscriptions and payment records"
+    },
+    "/workspaces/{userId}/tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/TicketRecord" },
+      "description": "Trouble tickets"
+    },
+    "/workspaces/{userId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/ExpenseRecord" },
+      "description": "Operational expenses"
+    },
+    "/workspaces/{userId}/odps/{odpId}": {
+      "schema": { "$ref": "#/entities/OdpNode" },
+      "description": "GIS ODP nodes"
+    },
+    "/workspaces/{userId}/gisClients/{gisClientId}": {
+      "schema": { "$ref": "#/entities/GisClientMarker" },
+      "description": "GIS client coordinates"
+    },
+    "/workspaces/{userId}/backups/{backupId}": {
+      "schema": { "$ref": "#/entities/CloudBackup" },
+      "description": "Cloud backup snapshots"
+    },
+    "/workspaces/{userId}/alerts/{alertId}": {
+      "schema": { "$ref": "#/entities/QuotaAlert" },
+      "description": "Data quota alerts"
+    },
+    "/portal_invoices/{clientId}": {
+      "schema": { "$ref": "#/entities/PortalInvoice" },
+      "description": "Non-PII public lookup for Client Portal"
+    },
+    "/portal_tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/PortalTicket" },
+      "description": "Publicly submitted client trouble tickets"
+    }
+  }
+}

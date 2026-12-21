@@ -1,0 +1,6 @@
+{
+  "name": "GUNZ BILLING ENTERPRISE",
+  "description": "Platform Billing ISP & Manajemen Bandwidth MikroTik API dengan Peta GIS ODP, Asisten AI, Notifikasi Kuota, Backup Cloud, dan Autentikasi Google & Biometrik.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
