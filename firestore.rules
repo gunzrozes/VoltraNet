@@ -165,7 +165,7 @@ service cloud.firestore {
 
     function isValidPortalInvoice(data, clientId) {
       return data.keys().hasAll(['clientId', 'ownerId', 'name', 'package', 'price', 'updatedAt'])
-        && data.keys().hasOnly(['clientId', 'ownerId', 'name', 'package', 'price', 'period', 'dueDay', 'tipeAkun', 'months', 'appName', 'bankSummary', 'walletSummary', 'updatedAt'])
+        && data.keys().hasOnly(['clientId', 'ownerId', 'name', 'package', 'price', 'period', 'dueDay', 'tipeAkun', 'months', 'appName', 'bankSummary', 'walletSummary', 'walletNum', 'merchantName', 'merchantCity', 'staticQris', 'updatedAt'])
         && data.clientId is string && data.clientId == clientId && isValidId(data.clientId)
         && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
@@ -178,6 +178,10 @@ service cloud.firestore {
         && (!('appName' in data) || (data.appName is string && data.appName.size() <= 80))
         && (!('bankSummary' in data) || (data.bankSummary is string && data.bankSummary.size() <= 200))
         && (!('walletSummary' in data) || (data.walletSummary is string && data.walletSummary.size() <= 200))
+        && (!('walletNum' in data) || (data.walletNum is string && data.walletNum.size() <= 40))
+        && (!('merchantName' in data) || (data.merchantName is string && data.merchantName.size() <= 120))
+        && (!('merchantCity' in data) || (data.merchantCity is string && data.merchantCity.size() <= 80))
+        && (!('staticQris' in data) || (data.staticQris is string && data.staticQris.size() <= 1500))
         && data.updatedAt == request.time;
     }
 
@@ -309,7 +313,7 @@ service cloud.firestore {
         && isValidPortalInvoice(incoming(), clientId)
         && incoming().clientId == existing().clientId
         && incoming().ownerId == existing().ownerId
-        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'package', 'price', 'period', 'dueDay', 'tipeAkun', 'months', 'appName', 'bankSummary', 'walletSummary', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'package', 'price', 'period', 'dueDay', 'tipeAkun', 'months', 'appName', 'bankSummary', 'walletSummary', 'walletNum', 'merchantName', 'merchantCity', 'staticQris', 'updatedAt']);
       allow delete: if isValidId(clientId) && isSignedIn() && existing().ownerId == request.auth.uid;
     }
 

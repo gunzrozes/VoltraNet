@@ -487,6 +487,10 @@ export function useWorkspaceSync(
           appName: cfg.appName.slice(0, 80),
           bankSummary: bankSummary.slice(0, 200),
           walletSummary: walletSummary.slice(0, 200),
+          walletNum: String(cfg.payment.walletNum || '').slice(0, 40),
+          merchantName: String(cfg.payment.bankAn || cfg.appName || '').slice(0, 120),
+          merchantCity: String(cfg.payment.merchantCity || '').slice(0, 80),
+          staticQris: String(cfg.payment.staticQris || '').trim().slice(0, 1500),
           updatedAt: serverTimestamp(),
         });
       } catch (err) {
