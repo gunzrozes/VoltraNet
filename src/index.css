@@ -233,3 +233,73 @@ h1, h2, h3, .font-display {
     display: none !important;
   }
 }
+
+/* Premium interactive utilities */
+.shimmer-btn {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.shimmer-btn::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(
+    115deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.28) 50%,
+    transparent 80%
+  );
+  transform: translateX(-120%);
+  transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.shimmer-btn:hover::after,
+.shimmer-btn:focus-visible::after {
+  transform: translateX(120%);
+}
+
+.sticky-shadow-left {
+  box-shadow: 6px 0 12px -6px rgba(15, 23, 42, 0.14);
+}
+
+html.dark .sticky-shadow-left {
+  box-shadow: 6px 0 14px -6px rgba(0, 0, 0, 0.48);
+}
+
+.sticky-shadow-right {
+  box-shadow: -6px 0 12px -6px rgba(15, 23, 42, 0.14);
+}
+
+html.dark .sticky-shadow-right {
+  box-shadow: -6px 0 14px -6px rgba(0, 0, 0, 0.48);
+}
+
+@keyframes ambientPulse {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.78;
+    transform: scale(1.04);
+  }
+}
+
+.animate-ambient-pulse {
+  animation: ambientPulse 7s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shimmer-btn::after,
+  .animate-ambient-pulse,
+  .animate-blob,
+  .animate-blob-delayed {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+

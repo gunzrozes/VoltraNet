@@ -1037,14 +1037,16 @@ function MainApplication() {
               </div>
             )}
           </div>
-          <button
+          <motion.button
             type="button"
+            whileHover={{ scale: 1.08 }}
+            whileTap={{ scale: 0.92 }}
             onClick={() => setSidebarCollapsed((v) => !v)}
             className="p-1.5 rounded-lg hover:bg-slate-500/10 theme-text-muted cursor-pointer"
             aria-label="Toggle sidebar"
           >
             <Menu className="w-4 h-4" />
-          </button>
+          </motion.button>
         </div>
 
         <nav className="flex-1 p-3 space-y-1.5 overflow-y-auto">
@@ -1191,6 +1193,10 @@ function MainApplication() {
       <div className="flex-1 flex flex-col min-w-0 pb-[calc(5.25rem+env(safe-area-inset-bottom))] lg:pb-0">
         {/* Compact Sticky Top Header */}
         <header className="sticky top-0 z-10 border-b theme-border theme-card px-3 sm:px-6 pt-[max(0.65rem,env(safe-area-inset-top))] pb-2.5 flex items-center justify-between gap-2 sm:gap-3">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] bg-gradient-to-r from-transparent via-[var(--primary)]/50 to-transparent"
+          />
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <button
               type="button"
@@ -1242,8 +1248,10 @@ function MainApplication() {
 
             <PWAInstallButton appName={config.appName} compact />
 
-            <button
+            <motion.button
               type="button"
+              whileHover={{ scale: 1.07, rotate: isDarkActive ? 15 : -12 }}
+              whileTap={{ scale: 0.9 }}
               onClick={handleToggleDark}
               className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl border theme-border hover:bg-slate-500/10 transition-colors cursor-pointer shrink-0"
               title={isDarkActive ? 'Ubah ke Mode Terang' : 'Ubah ke Mode Gelap'}
@@ -1254,7 +1262,7 @@ function MainApplication() {
               ) : (
                 <Moon className="w-4 h-4 text-slate-600" />
               )}
-            </button>
+            </motion.button>
 
             {firebaseUser?.photoURL && (
               <img
@@ -1272,10 +1280,10 @@ function MainApplication() {
           <AnimatePresence mode="wait">
             <motion.div
               key={activeTab}
-              initial={{ opacity: 0, x: tabDirection * 24 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -tabDirection * 24 }}
-              transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+              initial={{ opacity: 0, x: tabDirection * 22, scale: 0.992 }}
+              animate={{ opacity: 1, x: 0, scale: 1 }}
+              exit={{ opacity: 0, x: -tabDirection * 22, scale: 0.992 }}
+              transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
             >
               {activeTab === 'dashboard' && (
                 <DashboardTab

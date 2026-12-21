@@ -89,6 +89,16 @@ function formatSheetDateValue(raw: unknown): string {
   return String(raw ?? '').trim();
 }
 
+function normalizeWaFromSheet(raw: unknown): string {
+  const cleaned = String(raw ?? '').trim().replace(/^'+/, '');
+  if (!cleaned) return '';
+  const digitsOnly = cleaned.replace(/[\s-]/g, '');
+  if (/^8\d{7,13}$/.test(digitsOnly)) {
+    return `0${digitsOnly}`;
+  }
+  return cleaned;
+}
+
 function findHeaderCol(
   headers: (string | number)[] | undefined,
   candidates: string[],
@@ -169,23 +179,28 @@ function buildClientRows(clients: ClientRecord[]): (string | number)[][] {
     'Isolir',
     ...LIST_BULAN,
   ];
-  const rows = clients.map((c) => [
-    c.id,
-    c.name,
-    c.ip,
-    c.tipeAkun,
-    c.wa || '',
-    c.tglPasang || '',
-    c.package,
-    Number(c.price) || 0,
-    c.period || String(new Date().getFullYear()),
-    Number(c.usedGb) || 0,
-    c.maxUpload || '10M',
-    c.maxDownload || '20M',
-    c.isOnline ? 'ONLINE' : 'OFFLINE',
-    c.isIsolated ? 'YA' : 'TIDAK',
-    ...LIST_BULAN.map((m) => (c.months?.[m] === 'Lunas' ? 'Lunas' : 'Belum Lunas')),
-  ]);
+  const rows = clients.map((c) => {
+    const rawWa = String(c.wa || '').trim().replace(/^'+/, '');
+    const sheetWa =
+      rawWa && (rawWa.startsWith('0') || rawWa.startsWith('+')) ? `'${rawWa}` : rawWa;
+    return [
+      c.id,
+      c.name,
+      c.ip,
+      c.tipeAkun,
+      sheetWa,
+      c.tglPasang ? c.tglPasang.trim() : '',
+      c.package,
+      Number(c.price) || 0,
+      c.period || String(new Date().getFullYear()),
+      Number(c.usedGb) || 0,
+      c.maxUpload || '10M',
+      c.maxDownload || '20M',
+      c.isOnline ? 'ONLINE' : 'OFFLINE',
+      c.isIsolated ? 'YA' : 'TIDAK',
+      ...LIST_BULAN.map((m) => (c.months?.[m] === 'Lunas' ? 'Lunas' : 'Belum Lunas')),
+    ];
+  });
   return [header, ...rows];
 }
 
@@ -407,9 +422,9 @@ export async function pullAllDataFromSheet(
   const clientRows = clientSheet.slice(1);
   const cId = findHeaderCol(cHead, ['id'], 0);
   const cName = findHeaderCol(cHead, ['nama', 'name'], 1);
-  const cIp = findHeaderCol(cHead, ['akun / ip', 'ip', 'akun'], 2);
+  const cIp = findHeaderCol(cHead, ['akun / ip', 'akun/ip', 'ip', 'akun'], 2);
   const cTipe = findHeaderCol(cHead, ['tipe akun', 'tipe'], 3);
-  const cWa = findHeaderCol(cHead, ['whatsapp', 'wa', 'no wa'], 4);
+  const cWa = findHeaderCol(cHead, ['whatsapp', 'wa', 'no wa', 'no. wa', 'whatsapp / wa'], 4);
   const cTgl = findHeaderCol(cHead, ['tgl pasang', 'tanggal pasang'], 5);
   const cPkg = findHeaderCol(cHead, ['paket', 'package'], 6);
   const cPrice = findHeaderCol(cHead, ['harga', 'price', 'tarif', 'biaya'], 7);
@@ -437,7 +452,7 @@ export async function pullAllDataFromSheet(
         name: String(r[cName] ?? '').trim(),
         ip: String(r[cIp] ?? '-').trim(),
         tipeAkun,
-        wa: String(r[cWa] ?? '').trim(),
+        wa: normalizeWaFromSheet(r[cWa]),
         tglPasang: formatSheetDateValue(r[cTgl]),
         package: String(r[cPkg] ?? 'Home Lite 10 Mbps').trim(),
         price: Math.max(0, Math.round(parseFlexibleNumber(r[cPrice]))),
