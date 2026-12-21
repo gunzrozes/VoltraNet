@@ -991,6 +991,12 @@ async function startServer() {
     });
   });
 
+  // Always return JSON for errors under /api/*
+  app.use('/api', (err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    const message = err instanceof Error ? err.message : 'Terjadi kesalahan pada server API.';
+    res.status(500).json({ success: false, error: message });
+  });
+
   // --- VITE / STATIC SERVING ---
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({

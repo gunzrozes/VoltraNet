@@ -111,7 +111,11 @@ export async function authorizedFetch(
   if (token) {
     headers.set('Authorization', `Bearer ${token}`);
   }
-  return fetch(url, { ...options, headers });
+  return fetch(url, {
+    cache: url.startsWith('/api/') ? 'no-store' : options.cache,
+    ...options,
+    headers,
+  });
 }
 
 export async function safeParseJsonResponse<T = Record<string, unknown>>(
@@ -120,8 +124,15 @@ export async function safeParseJsonResponse<T = Record<string, unknown>>(
 ): Promise<T> {
   const contentType = resp.headers.get('content-type') || '';
   if (!contentType.includes('application/json')) {
+    const host = typeof window !== 'undefined' ? window.location.hostname : '';
+    const isGitHubPages = host.endsWith('.github.io');
+    if (isGitHubPages) {
+      throw new Error(
+        `GitHub Pages (${host}) hanya menjalankan website statis tanpa server backend (HTTP ${resp.status}). Untuk memakai fitur AI & MikroTik, buka aplikasi lewat URL Publish AI Studio atau hosting Node.js.`
+      );
+    }
     throw new Error(
-      'Layanan server backend tidak merespons (menerima HTML). Jika dibuka lewat GitHub Pages statis, fitur AI & MikroTik hanya aktif di URL Publish / server Node.js.'
+      `Server backend mengembalikan HTML (HTTP ${resp.status} pada ${host || 'host ini'}). Jika Anda membuka versi statis atau SW lama masih aktif, coba muat ulang paksa (Ctrl+Shift+R) atau buka lewat URL Publish aplikasi.`
     );
   }
   const text = await resp.text();

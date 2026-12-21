@@ -439,7 +439,7 @@ export function useWorkspaceSync(
             await setDoc(doc(db, 'workspaces', uid, 'config', 'main'), {
               ownerId: uid,
               appName: next.appName.slice(0, 80),
-              logoUrl: (next.logoUrl || '').slice(0, 500),
+              logoUrl: (next.logoUrl || '').slice(0, 200000),
               theme: next.theme,
               autoDarkMode: next.autoDarkMode,
               autoBackupInterval: next.autoBackupInterval,

@@ -461,40 +461,109 @@ function MainApplication() {
   );
 
   const applyPulledSheetData = useCallback(
-    async (data: SheetSyncPayload): Promise<number> => {
+    async (data: SheetSyncPayload): Promise<{ changed: number; failed: number }> => {
       const current = localDataRef.current;
-      let changedCount = 0;
+      let changed = 0;
+      let failed = 0;
 
-      const clientMap = new Map(current.clients.map((c) => [c.id, JSON.stringify(c)]));
+      const normClient = (c: ClientRecord) =>
+        JSON.stringify({
+          id: c.id,
+          name: c.name,
+          ip: c.ip,
+          tipeAkun: c.tipeAkun,
+          wa: c.wa || '',
+          tglPasang: c.tglPasang || '',
+          package: c.package,
+          price: Number(c.price) || 0,
+          period: c.period,
+          usedGb: Number(c.usedGb) || 0,
+          maxUpload: c.maxUpload,
+          maxDownload: c.maxDownload,
+          isOnline: Boolean(c.isOnline),
+          isIsolated: Boolean(c.isIsolated),
+          months: c.months || {},
+        });
+
+      const clientMap = new Map(current.clients.map((c) => [c.id, normClient(c)]));
       for (const c of data.clients) {
-        if (clientMap.get(c.id) !== JSON.stringify(c)) {
-          await saveClient(c);
-          changedCount++;
-        }
-      }
-      const ticketMap = new Map(current.tickets.map((t) => [t.ticketId, JSON.stringify(t)]));
-      for (const t of data.tickets) {
-        if (ticketMap.get(t.ticketId) !== JSON.stringify(t)) {
-          await saveTicket(t);
-          changedCount++;
-        }
-      }
-      const expMap = new Map(current.expenses.map((e) => [e.id, JSON.stringify(e)]));
-      for (const e of data.expenses) {
-        if (expMap.get(e.id) !== JSON.stringify(e)) {
-          await saveExpense(e);
-          changedCount++;
-        }
-      }
-      const odpMap = new Map(current.odps.map((o) => [o.id, JSON.stringify(o)]));
-      for (const o of data.odps) {
-        if (odpMap.get(o.id) !== JSON.stringify(o)) {
-          await saveOdp(o);
-          changedCount++;
+        if (clientMap.get(c.id) !== normClient(c)) {
+          try {
+            await saveClient(c);
+            changed++;
+          } catch {
+            failed++;
+          }
         }
       }
 
-      return changedCount;
+      const normTicket = (t: TicketRecord) =>
+        JSON.stringify({
+          ticketId: t.ticketId,
+          clientId: t.clientId,
+          clientName: t.clientName,
+          jenisKeluhan: t.jenisKeluhan,
+          tglLapor: t.tglLapor,
+          status: t.status,
+          keterangan: t.keterangan || '',
+          solusi: t.solusi || '',
+        });
+
+      const ticketMap = new Map(current.tickets.map((t) => [t.ticketId, normTicket(t)]));
+      for (const t of data.tickets) {
+        if (ticketMap.get(t.ticketId) !== normTicket(t)) {
+          try {
+            await saveTicket(t);
+            changed++;
+          } catch {
+            failed++;
+          }
+        }
+      }
+
+      const normExpense = (e: ExpenseRecord) =>
+        JSON.stringify({
+          id: e.id,
+          date: e.date,
+          desc: e.desc,
+          amount: Number(e.amount) || 0,
+        });
+
+      const expMap = new Map(current.expenses.map((e) => [e.id, normExpense(e)]));
+      for (const e of data.expenses) {
+        if (expMap.get(e.id) !== normExpense(e)) {
+          try {
+            await saveExpense(e);
+            changed++;
+          } catch {
+            failed++;
+          }
+        }
+      }
+
+      const normOdp = (o: OdpNode) =>
+        JSON.stringify({
+          id: o.id,
+          name: o.name,
+          lat: Number(o.lat) || 0,
+          lng: Number(o.lng) || 0,
+          totalPort: Number(o.totalPort) || 0,
+          usedPort: Number(o.usedPort) || 0,
+        });
+
+      const odpMap = new Map(current.odps.map((o) => [o.id, normOdp(o)]));
+      for (const o of data.odps) {
+        if (odpMap.get(o.id) !== normOdp(o)) {
+          try {
+            await saveOdp(o);
+            changed++;
+          } catch {
+            failed++;
+          }
+        }
+      }
+
+      return { changed, failed };
     },
     [saveClient, saveTicket, saveExpense, saveOdp]
   );
@@ -660,15 +729,24 @@ function MainApplication() {
     setSheetsError(null);
     try {
       const data = await pullAllDataFromSheet(sheetsToken, cfg.spreadsheetId);
-      const pulledHash = computeSheetsSnapshotHash(data);
-      lastSyncedHashRef.current = pulledHash;
-      await applyPulledSheetData(data);
+      const result = await applyPulledSheetData(data);
+      const syncedHash = computeSheetsSnapshotHash(data);
+      if (result.failed === 0) {
+        lastSyncedHashRef.current = syncedHash;
+      }
       const syncedAt = new Date().toLocaleTimeString('id-ID');
       persistSheetsMeta({ ...cfg, lastSyncAt: syncedAt, lastSyncDir: 'pull' });
-      notify(
-        'success',
-        `Berhasil menarik ${data.clients.length} klien, ${data.tickets.length} tiket, ${data.expenses.length} pengeluaran, & ${data.odps.length} ODP.`
-      );
+      if (result.failed > 0) {
+        notify(
+          'warning',
+          `Tarik selesai: ${result.changed} diperbarui, ${result.failed} baris gagal disimpan (cek ID pelanggan tanpa spasi).`
+        );
+      } else {
+        notify(
+          'success',
+          `Tersinkron dari Sheets: ${result.changed} perubahan diterapkan (${data.clients.length} klien).`
+        );
+      }
     } catch (err) {
       handleSheetsError(err, 'Gagal menarik data dari Google Sheets.');
     } finally {
@@ -729,7 +807,7 @@ function MainApplication() {
     handleSheetsError,
   ]);
 
-  // 2) Google Sheets -> App: periodic background poll (15s) + on window focus/visibility
+  // 2) Google Sheets -> App: immediate pull on connect/mount + periodic poll (8s) + on focus/visibility
   useEffect(() => {
     if (!sheetsToken || !sheetsConfig.spreadsheetId || !sheetsConfig.autoSync) return;
 
@@ -746,9 +824,10 @@ function MainApplication() {
         return;
       }
       sheetsBusyRef.current = true;
+      setSheetsSyncing(true);
       try {
         const data = await pullAllDataFromSheet(sheetsToken, cfg.spreadsheetId);
-        // Never overwrite an empty pull if local has records (prevents accidental wipe during editing)
+        // Never overwrite with an empty pull if local has records (prevents accidental wipe while editing)
         if (
           data.clients.length === 0 &&
           data.tickets.length === 0 &&
@@ -759,23 +838,34 @@ function MainApplication() {
           return;
         }
         const remoteHash = computeSheetsSnapshotHash(data);
-        if (remoteHash !== lastSyncedHashRef.current) {
-          lastSyncedHashRef.current = remoteHash;
-          const changed = await applyPulledSheetData(data);
-          if (changed > 0) {
+        const currentHash = computeSheetsSnapshotHash(localDataRef.current);
+        if (remoteHash !== currentHash) {
+          const result = await applyPulledSheetData(data);
+          if (result.failed === 0) {
+            lastSyncedHashRef.current = remoteHash;
+          }
+          if (result.changed > 0) {
             const syncedAt = new Date().toLocaleTimeString('id-ID');
             persistSheetsMeta({ ...cfg, lastSyncAt: syncedAt, lastSyncDir: 'pull' });
-            notify('info', `Auto-sync: ${changed} perubahan dari Google Sheets diterapkan.`);
+            notify('info', `Auto-sync: ${result.changed} perubahan dari Google Sheets diterapkan.`);
+          } else if (result.failed > 0) {
+            notify('warning', `Auto-sync: ${result.failed} baris dari Sheets gagal disimpan (pastikan kolom ID valid).`);
           }
+        } else {
+          lastSyncedHashRef.current = remoteHash;
         }
       } catch (err) {
         handleSheetsError(err, 'Gagal memeriksa perubahan di Google Sheets.', true);
       } finally {
         sheetsBusyRef.current = false;
+        setSheetsSyncing(false);
       }
     };
 
-    const interval = window.setInterval(runAutoPull, 15_000);
+    // Pull immediately when connected/enabled so edits made in Sheets while away appear right away
+    void runAutoPull();
+
+    const interval = window.setInterval(runAutoPull, 8_000);
     const onFocusOrVisible = () => {
       if (document.visibilityState === 'visible') {
         void runAutoPull();

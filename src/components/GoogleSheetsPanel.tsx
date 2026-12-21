@@ -302,7 +302,7 @@ export const GoogleSheetsPanel: React.FC<GoogleSheetsPanelProps> = ({
                   />
                   <ArrowLeftRight className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
                   <span>
-                    Auto-sync 2 arah (edit di App atau di Google Sheets langsung tersinkron tiap ~15 dtk)
+                    Auto-sync 2 arah (edit di App atau di Google Sheets langsung tersinkron tiap ~8 dtk)
                   </span>
                 </label>
 
@@ -325,10 +325,14 @@ export const GoogleSheetsPanel: React.FC<GoogleSheetsPanelProps> = ({
                     whileTap={{ scale: 0.96 }}
                     type="button"
                     disabled={syncing}
-                    onClick={() => setConfirmAction('pull')}
+                    onClick={() => void onPullNow()}
                     className="px-3.5 py-2 rounded-xl border theme-border hover:bg-slate-500/10 text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-60"
                   >
-                    <DownloadCloud className="w-3.5 h-3.5" />
+                    {syncing ? (
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <DownloadCloud className="w-3.5 h-3.5" />
+                    )}
                     Tarik dari Sheets
                   </motion.button>
                 </div>

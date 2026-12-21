@@ -50,7 +50,7 @@ service cloud.firestore {
         && data.keys().hasOnly(['ownerId', 'appName', 'logoUrl', 'theme', 'autoDarkMode', 'autoBackupInterval', 'fupAlertThreshold', 'payment', 'packages', 'mikrotik', 'telegram', 'updatedAt'])
         && data.ownerId is string && data.ownerId == userId && data.ownerId.size() <= 128
         && data.appName is string && data.appName.size() >= 1 && data.appName.size() <= 80
-        && (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 500))
+        && (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 200000))
         && data.theme in ['default', 'enterprise', 'cyberpunk', 'luxury', 'emerald']
         && (!('autoDarkMode' in data) || data.autoDarkMode is bool)
         && (!('autoBackupInterval' in data) || data.autoBackupInterval in ['off', 'hourly', 'daily', 'weekly'])
