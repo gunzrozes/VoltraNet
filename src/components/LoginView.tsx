@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
+import { InteractiveParticleBackground } from './InteractiveParticleBackground';
 import {
   ArrowRight,
   Eye,
@@ -143,6 +144,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950 overflow-y-auto p-4">
+      <InteractiveParticleBackground isDark density="normal" />
       {/* Animated Floating Aura Blobs */}
       <div className="absolute top-1/4 left-1/4 w-80 h-80 bg-blue-600/30 rounded-full blur-[120px] pointer-events-none animate-blob" />
       <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-indigo-600/25 rounded-full blur-[140px] pointer-events-none animate-blob-delayed" />

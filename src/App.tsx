@@ -116,7 +116,39 @@ import { AiAssistantDrawer } from './components/AiAssistantDrawer';
 import { OfflineIndicator, PWAInstallButton, PWAInstallPopup } from './components/PWAInstallPrompt';
 import { CommandPalette } from './components/CommandPalette';
 import { NotificationCenter } from './components/NotificationCenter';
+import { InteractiveParticleBackground } from './components/InteractiveParticleBackground';
 import { logActivity } from './lib/activityLog';
+
+const PAGE_TRANSITION_VARIANTS = {
+  enter: (direction: 1 | -1) => ({
+    opacity: 0,
+    x: direction * 28,
+    y: 8,
+    scale: 0.986,
+  }),
+  center: {
+    opacity: 1,
+    x: 0,
+    y: 0,
+    scale: 1,
+    transition: {
+      duration: 0.34,
+      ease: [0.22, 1, 0.36, 1] as const,
+      opacity: { duration: 0.24 },
+      scale: { duration: 0.32, ease: [0.22, 1, 0.36, 1] as const },
+    },
+  },
+  exit: (direction: 1 | -1) => ({
+    opacity: 0,
+    x: -direction * 22,
+    y: -4,
+    scale: 0.99,
+    transition: {
+      duration: 0.18,
+      ease: [0.4, 0, 1, 1] as const,
+    },
+  }),
+};
 
 const TAB_ORDER: Array<{ id: TabId; label: string; shortLabel: string; icon: React.ReactNode }> = [
   { id: 'dashboard', label: 'Dashboard Operasional', shortLabel: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4" /> },
@@ -287,11 +319,16 @@ function MainApplication() {
 
   const switchTab = useCallback(
     (nextTab: TabId) => {
+      if (nextTab === activeTab) {
+        setMobileMenuOpen(false);
+        return;
+      }
       const currIdx = TAB_ORDER.findIndex((t) => t.id === activeTab);
       const nextIdx = TAB_ORDER.findIndex((t) => t.id === nextTab);
       setTabDirection(nextIdx >= currIdx ? 1 : -1);
       setActiveTab(nextTab);
       setMobileMenuOpen(false);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     },
     [activeTab]
   );
@@ -1078,6 +1115,7 @@ function MainApplication() {
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
     >
+      <InteractiveParticleBackground isDark={isDarkActive} themeKey={config.theme} density="subtle" />
       {toastOverlay}
       <OfflineIndicator />
       <PWAInstallPopup appName={config.appName} />
@@ -1264,12 +1302,22 @@ function MainApplication() {
       </AnimatePresence>
 
       {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0 pb-[calc(5.25rem+env(safe-area-inset-bottom))] lg:pb-0">
+      <div className="flex-1 flex flex-col min-w-0 relative z-[1] pb-[calc(5.25rem+env(safe-area-inset-bottom))] lg:pb-0">
         {/* Compact Sticky Top Header */}
-        <header className="sticky top-0 z-10 border-b theme-border theme-card px-3 sm:px-6 pt-[max(0.65rem,env(safe-area-inset-top))] pb-2.5 flex items-center justify-between gap-2 sm:gap-3">
+        <header className="sticky top-0 z-10 border-b theme-border theme-card px-3 sm:px-6 pt-[max(0.65rem,env(safe-area-inset-top))] pb-2.5 flex items-center justify-between gap-2 sm:gap-3 overflow-visible">
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] bg-gradient-to-r from-transparent via-[var(--primary)]/50 to-transparent"
+          />
+          {/* Animated Route Transition Progress Beam */}
+          <motion.div
+            key={`beam-${activeTab}`}
+            aria-hidden="true"
+            initial={{ scaleX: 0, opacity: 0.95 }}
+            animate={{ scaleX: [0, 0.72, 1], opacity: [0.95, 0.85, 0] }}
+            transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
+            style={{ transformOrigin: 'left center' }}
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-gradient-to-r from-blue-500 via-cyan-400 to-indigo-500"
           />
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <button
@@ -1280,10 +1328,20 @@ function MainApplication() {
             >
               <Menu className="w-4 h-4" />
             </button>
-            <div className="min-w-0">
-              <h2 className="font-black text-sm sm:text-base truncate">
-                {currentTabMeta.label}
-              </h2>
+            <div className="min-w-0 overflow-hidden">
+              <AnimatePresence mode="wait" custom={tabDirection}>
+                <motion.h2
+                  key={activeTab}
+                  custom={tabDirection}
+                  initial={{ opacity: 0, y: tabDirection * 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -tabDirection * 8 }}
+                  transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                  className="font-black text-sm sm:text-base truncate"
+                >
+                  {currentTabMeta.label}
+                </motion.h2>
+              </AnimatePresence>
               <p className="text-[10px] theme-text-muted hidden sm:block lg:hidden">
                 Geser kiri/kanan pada layar sentuh untuk berpindah halaman
               </p>
@@ -1373,14 +1431,16 @@ function MainApplication() {
         </header>
 
         {/* Animated Page View */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto">
-          <AnimatePresence mode="wait">
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto overflow-x-clip">
+          <AnimatePresence mode="wait" custom={tabDirection}>
             <motion.div
               key={activeTab}
-              initial={{ opacity: 0, x: tabDirection * 22, scale: 0.992 }}
-              animate={{ opacity: 1, x: 0, scale: 1 }}
-              exit={{ opacity: 0, x: -tabDirection * 22, scale: 0.992 }}
-              transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+              custom={tabDirection}
+              variants={PAGE_TRANSITION_VARIANTS}
+              initial="enter"
+              animate="center"
+              exit="exit"
+              className="will-change-transform"
             >
               {activeTab === 'dashboard' && (
                 <DashboardTab
