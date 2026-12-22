@@ -75,11 +75,7 @@ export default defineConfig(({command}) => {
             },
             {
               urlPattern: ({url}) => url.pathname.endsWith('/manifest.webmanifest'),
-              handler: 'NetworkFirst',
-              options: {
-                cacheName: 'pwa-manifest-cache',
-                networkTimeoutSeconds: 4,
-              },
+              handler: 'NetworkOnly',
             },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

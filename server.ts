@@ -242,7 +242,7 @@ async function startServer() {
   const app = express();
 
   // Dynamic PWA branding upload (scoped higher body limit for 4 PNG icon sizes)
-  app.post('/api/pwa/branding', express.json({ limit: '5mb' }), requireAuth, (req, res) => {
+  app.post('/api/pwa/branding', express.json({ limit: '10mb' }), requireAuth, (req, res) => {
     try {
       const body = (req.body || {}) as {
         appName?: string;
@@ -321,13 +321,15 @@ async function startServer() {
 
   // --- DYNAMIC PWA MANIFEST & ICONS (mirrors uploaded app logo for APK / Home Screen) ---
   app.get('/api/pwa/meta', (_req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     res.json({ success: true, meta: readPwaBrandingMeta() });
   });
 
   app.get('/manifest.webmanifest', (_req, res) => {
     res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
-    res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
     res.json(buildDynamicManifest());
   });
 

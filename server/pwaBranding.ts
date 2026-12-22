@@ -19,7 +19,7 @@ export const ALLOWED_PWA_ICONS = new Map<string, string>([
 ]);
 
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-const MAX_ICON_BYTES = 900 * 1024; // 900 KB per icon max
+const MAX_ICON_BYTES = 2 * 1024 * 1024; // 2 MB per icon max
 
 export function deriveShortName(appName: string): string {
   const clean = String(appName || 'GUNZ ISP')

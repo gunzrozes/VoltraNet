@@ -303,46 +303,81 @@ function MainApplication() {
   const [commandOpen, setCommandOpen] = useState(false);
   const lastPwaSyncKeyRef = useRef<string>('');
   const pwaVersionRef = useRef<number | undefined>(undefined);
+  const serverHasCustomIconsRef = useRef<boolean | null>(null);
+  const [pwaMetaTick, setPwaMetaTick] = useState(0);
 
   // Sync browser tab title, favicon, apple-touch-icon & manifest URL with uploaded logo
   useEffect(() => {
     applyClientHeadBranding(config.appName, config.logoUrl, pwaVersionRef.current);
   }, [config.appName, config.logoUrl]);
 
-  // Fetch initial server PWA icon version on mount so manifest/favicon URLs stay cache-busted
+  // Listen for immediate PWA branding sync events (e.g., from PengaturanTab uploads)
   useEffect(() => {
-    fetch('/api/pwa/meta', { cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((json) => {
-        if (json?.success && json.meta?.version) {
-          pwaVersionRef.current = Number(json.meta.version);
+    const onUpdated = (e: Event) => {
+      const meta = (e as CustomEvent<{ version?: number; hasCustomIcons?: boolean }>).detail;
+      if (meta?.version) {
+        pwaVersionRef.current = Number(meta.version);
+      }
+      if (typeof meta?.hasCustomIcons === 'boolean') {
+        serverHasCustomIconsRef.current = meta.hasCustomIcons;
+      }
+      applyClientHeadBranding(config.appName, config.logoUrl, pwaVersionRef.current);
+    };
+    window.addEventListener('gunz-pwa-branding-updated', onUpdated);
+    return () => window.removeEventListener('gunz-pwa-branding-updated', onUpdated);
+  }, [config.appName, config.logoUrl]);
+
+  // Fetch initial server PWA icon meta on mount so we know whether server still holds custom icons
+  useEffect(() => {
+    let active = true;
+    const refreshMeta = () => {
+      fetch(`/api/pwa/meta?t=${Date.now()}`, { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((json) => {
+          if (!active || !json?.success || !json.meta) return;
+          pwaVersionRef.current = Number(json.meta.version) || undefined;
+          serverHasCustomIconsRef.current = Boolean(json.meta.hasCustomIcons);
           applyClientHeadBranding(config.appName, config.logoUrl, pwaVersionRef.current);
-        }
-      })
-      .catch(() => {});
+          setPwaMetaTick((t) => t + 1);
+        })
+        .catch(() => {});
+    };
+    refreshMeta();
+    const onFocus = () => refreshMeta();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', onFocus);
+    };
   }, []);
 
-  // Automatically push custom logo & appName PNG icons (192/512/maskable/apple-touch) to server manifest
+  // Automatically push custom logo & appName PNG icons (192/512/maskable/apple-touch) to server manifest.
+  // Never wipes existing server icons when config.logoUrl is still empty during initial hydration.
   useEffect(() => {
     if (!authReady || !isAuthenticated) return;
-    const key = `${config.appName.trim()}::${config.logoUrl.length}::${config.logoUrl.slice(0, 48)}::${config.logoUrl.slice(-24)}`;
-    if (lastPwaSyncKeyRef.current === key) return;
+    const cleanLogo = config.logoUrl.trim();
+    if (!cleanLogo) return;
+
+    const key = `${config.appName.trim()}::${cleanLogo.length}::${cleanLogo.slice(0, 48)}::${cleanLogo.slice(-24)}`;
+    const serverMissingCustom = serverHasCustomIconsRef.current === false;
+    if (lastPwaSyncKeyRef.current === key && !serverMissingCustom) return;
 
     const timer = window.setTimeout(async () => {
       try {
-        const res = await syncPwaBrandingToServer(config.appName, config.logoUrl, sessionToken);
+        const res = await syncPwaBrandingToServer(config.appName, cleanLogo, sessionToken);
         lastPwaSyncKeyRef.current = key;
         if (res.meta?.version) {
           pwaVersionRef.current = res.meta.version;
-          applyClientHeadBranding(config.appName, config.logoUrl, res.meta.version);
+          serverHasCustomIconsRef.current = Boolean(res.meta.hasCustomIcons);
+          applyClientHeadBranding(config.appName, cleanLogo, res.meta.version);
         }
       } catch (err) {
         console.warn('PWA branding sync warning:', err);
       }
-    }, 600);
+    }, 350);
 
     return () => window.clearTimeout(timer);
-  }, [authReady, isAuthenticated, config.appName, config.logoUrl, sessionToken]);
+  }, [authReady, isAuthenticated, config.appName, config.logoUrl, sessionToken, pwaMetaTick]);
 
   // Global Ctrl+K / Cmd+K shortcut for Command Palette
   useEffect(() => {

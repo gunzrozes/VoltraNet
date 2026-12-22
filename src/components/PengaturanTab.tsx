@@ -56,6 +56,11 @@ import {
 } from '../lib/firebase';
 import { authorizedFetch, compressImageToDataUrl, formatRupiah } from '../lib/utils';
 import { manualClearCacheAndUpdate } from '../lib/autoUpdater';
+import {
+  applyClientHeadBranding,
+  fetchServerPwaMeta,
+  syncPwaBrandingToServer,
+} from '../lib/pwaBranding';
 import { convertStaticQrisToDynamic, validateStaticQris } from '../lib/invoicePdf';
 import {
   buildPushAgentBody,
@@ -132,7 +137,37 @@ export const PengaturanTab: React.FC<PengaturanTabProps> = ({
   const [logoUrl, setLogoUrl] = useState(config.logoUrl);
   const [publicLogoUrl, setPublicLogoUrl] = useState(config.publicLogoUrl || '');
   const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [syncingApkIcon, setSyncingApkIcon] = useState(false);
+  const [apkIconState, setApkIconState] = useState<{
+    hasCustomIcons: boolean;
+    version: number;
+    error?: string;
+  }>({ hasCustomIcons: false, version: 0 });
   const logoInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetchServerPwaMeta().then((meta) => {
+      if (!active || !meta) return;
+      setApkIconState({
+        hasCustomIcons: Boolean(meta.hasCustomIcons),
+        version: Number(meta.version) || 0,
+      });
+    });
+    const onUpdated = (e: Event) => {
+      const meta = (e as CustomEvent<{ version?: number; hasCustomIcons?: boolean }>).detail;
+      if (!meta) return;
+      setApkIconState({
+        hasCustomIcons: Boolean(meta.hasCustomIcons),
+        version: Number(meta.version) || Date.now(),
+      });
+    };
+    window.addEventListener('gunz-pwa-branding-updated', onUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener('gunz-pwa-branding-updated', onUpdated);
+    };
+  }, []);
 
   useEffect(() => {
     setLogoUrl(config.logoUrl);
@@ -320,17 +355,81 @@ export const PengaturanTab: React.FC<PengaturanTabProps> = ({
   const [restoreJsonFile, setRestoreJsonFile] = useState<File | null>(null);
   const [backingUp, setBackingUp] = useState(false);
 
+  const readFileAsDataUrl = (file: File) =>
+    new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Gagal membaca file gambar.'));
+      reader.readAsDataURL(file);
+    });
+
+  const handleSyncApkIconNow = async (sourceLogoUrl?: string, targetAppName?: string) => {
+    const src = (sourceLogoUrl ?? logoUrl).trim();
+    const name = (targetAppName ?? appName).trim() || config.appName;
+    if (!src) {
+      notify('warning', 'Upload logo terlebih dahulu sebelum menyinkronkan ikon APK.');
+      return;
+    }
+    setSyncingApkIcon(true);
+    try {
+      const res = await syncPwaBrandingToServer(name, src, sessionToken);
+      if (res.meta) {
+        setApkIconState({
+          hasCustomIcons: Boolean(res.meta.hasCustomIcons),
+          version: Number(res.meta.version) || Date.now(),
+        });
+        applyClientHeadBranding(name, src, res.meta.version);
+      }
+      notify(
+        'success',
+        'Ikon APK/PWA di server sudah diperbarui! Jika ikon lama masih muncul di HP, hapus lalu Install ulang.'
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal menyinkronkan ikon APK.';
+      setApkIconState((prev) => ({ ...prev, error: msg }));
+      notify('error', msg);
+    } finally {
+      setSyncingApkIcon(false);
+    }
+  };
+
   const handleLogoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
     setUploadingLogo(true);
     try {
-      const dataUrl = await compressImageToDataUrl(file, 256, 140000);
-      setLogoUrl(dataUrl);
-      onUpdateConfig({ logoUrl: dataUrl });
-      const approxKb = Math.max(1, Math.round((dataUrl.length * 0.75) / 1024));
-      notify('success', `Logo berhasil diganti & langsung disinkronkan (${approxKb} KB)!`);
+      const [compressedDataUrl, originalDataUrl] = await Promise.all([
+        compressImageToDataUrl(file, 256, 140000),
+        readFileAsDataUrl(file).catch(() => ''),
+      ]);
+      setLogoUrl(compressedDataUrl);
+      onUpdateConfig({ logoUrl: compressedDataUrl });
+      const approxKb = Math.max(1, Math.round((compressedDataUrl.length * 0.75) / 1024));
+
+      // Push crisp 512/192/maskable/apple-touch PNG icons straight to server manifest immediately
+      try {
+        const res = await syncPwaBrandingToServer(
+          appName.trim() || config.appName,
+          originalDataUrl || compressedDataUrl,
+          sessionToken
+        );
+        if (res.meta) {
+          setApkIconState({
+            hasCustomIcons: Boolean(res.meta.hasCustomIcons),
+            version: Number(res.meta.version) || Date.now(),
+          });
+          applyClientHeadBranding(appName.trim() || config.appName, compressedDataUrl, res.meta.version);
+        }
+        notify(
+          'success',
+          `Logo & ikon APK diperbarui (${approxKb} KB)! Hapus ikon lama di layar HP lalu Install ulang agar langsung berubah.`
+        );
+      } catch (syncErr) {
+        const syncMsg = syncErr instanceof Error ? syncErr.message : 'Sinkronisasi ikon APK gagal.';
+        setApkIconState((prev) => ({ ...prev, error: syncMsg }));
+        notify('warning', `Logo tersimpan (${approxKb} KB), tapi ikon APK gagal disinkronkan: ${syncMsg}`);
+      }
     } catch (err) {
       notify('error', err instanceof Error ? err.message : 'Gagal mengunggah file logo.');
     } finally {
@@ -338,13 +437,29 @@ export const PengaturanTab: React.FC<PengaturanTabProps> = ({
     }
   };
 
-  const handleRemoveLogo = () => {
+  const handleRemoveLogo = async () => {
     setLogoUrl('');
     onUpdateConfig({ logoUrl: '' });
+    try {
+      const res = await syncPwaBrandingToServer(
+        appName.trim() || config.appName,
+        '',
+        sessionToken,
+        { clearLogo: true }
+      );
+      if (res.meta) {
+        setApkIconState({
+          hasCustomIcons: false,
+          version: Number(res.meta.version) || Date.now(),
+        });
+      }
+    } catch {
+      // ignore
+    }
     notify('info', 'Logo dihapus. Menggunakan ikon default aplikasi.');
   };
 
-  const handleSaveBranding = () => {
+  const handleSaveBranding = async () => {
     if (!appName.trim()) {
       notify('error', 'Nama aplikasi tidak boleh kosong.');
       return;
@@ -359,7 +474,11 @@ export const PengaturanTab: React.FC<PengaturanTabProps> = ({
       logoUrl,
       publicLogoUrl: trimmedPublicLogo,
     });
-    notify('success', 'Identitas bisnis disimpan & disinkronkan.');
+    if (logoUrl.trim()) {
+      await handleSyncApkIconNow(logoUrl, appName.trim());
+    } else {
+      notify('success', 'Identitas bisnis disimpan & disinkronkan.');
+    }
   };
 
   const handleSavePayment = () => {
@@ -820,9 +939,59 @@ export const PengaturanTab: React.FC<PengaturanTabProps> = ({
                   )}
                 </div>
                 <p className="text-[10px] theme-text-muted leading-tight">
-                  PNG/JPG/WebP/SVG · Otomatis disinkronkan ke <strong>ikon APK/PWA</strong> &amp; favicon. Jika sudah terpasang di HP, hapus lalu pasang ulang agar ikon di layar utama langsung berganti.
+                  PNG/JPG/WebP/SVG · Otomatis disinkronkan ke <strong>ikon APK/PWA</strong> &amp; favicon.
                 </p>
               </div>
+            </div>
+
+            {/* Live Server APK Icon Preview & Status */}
+            <div className="mt-2 p-2.5 rounded-xl border theme-border bg-slate-50/80 dark:bg-slate-900/50 flex items-center gap-3">
+              <img
+                src={
+                  apkIconState.version
+                    ? `/api/pwa/icon-192.png?v=${apkIconState.version}`
+                    : '/api/pwa/icon-192.png'
+                }
+                alt="Ikon APK aktif di server"
+                className="w-10 h-10 rounded-xl border theme-border bg-white object-contain p-0.5 shrink-0"
+              />
+              <div className="flex-1 min-w-0">
+                <p
+                  className={`text-[11px] font-bold flex items-center gap-1 ${
+                    apkIconState.error
+                      ? 'text-rose-500'
+                      : apkIconState.hasCustomIcons
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-amber-600 dark:text-amber-400'
+                  }`}
+                >
+                  {apkIconState.error ? (
+                    <>Gagal sinkron ke APK</>
+                  ) : apkIconState.hasCustomIcons ? (
+                    <>
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> Ikon APK Aktif (Custom)
+                    </>
+                  ) : (
+                    <>Masih Menggunakan Ikon Default</>
+                  )}
+                </p>
+                <p className="text-[10px] theme-text-muted leading-tight mt-0.5">
+                  {apkIconState.error
+                    ? apkIconState.error
+                    : 'Android/Samsung menyimpan ikon di APK lama. Hapus aplikasi lama di layar HP lalu Install App lagi agar ikon berganti.'}
+                </p>
+              </div>
+              {logoUrl && (
+                <button
+                  type="button"
+                  disabled={syncingApkIcon || uploadingLogo}
+                  onClick={() => handleSyncApkIconNow()}
+                  className="px-2.5 py-1.5 rounded-lg border theme-border bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-[10px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer disabled:opacity-60"
+                >
+                  <RefreshCw className={`w-3 h-3 ${syncingApkIcon ? 'animate-spin' : ''}`} />
+                  Sync
+                </button>
+              )}
             </div>
           </div>
           <div>

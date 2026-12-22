@@ -148,21 +148,50 @@ export function applyClientHeadBranding(
   }
 }
 
+async function clearManifestCacheStorage() {
+  if (typeof window === 'undefined' || !('caches' in window)) return;
+  try {
+    await caches.delete('pwa-manifest-cache');
+  } catch {
+    // ignore
+  }
+}
+
+export async function fetchServerPwaMeta(): Promise<PwaBrandingSyncResult['meta'] | null> {
+  try {
+    const resp = await fetch(`/api/pwa/meta?t=${Date.now()}`, { cache: 'no-store' });
+    if (!resp.ok) return null;
+    const json = (await resp.json()) as { success?: boolean; meta?: PwaBrandingSyncResult['meta'] };
+    if (json?.success && json.meta) {
+      return json.meta;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
 export async function syncPwaBrandingToServer(
   appName: string,
   logoUrl: string,
-  sessionToken: string | null
+  sessionToken: string | null,
+  options?: { clearLogo?: boolean }
 ): Promise<PwaBrandingSyncResult> {
   const cleanLogo = (logoUrl || '').trim();
-  const payload = cleanLogo
-    ? {
-        appName: (appName || 'GUNZ Billing Enterprise').slice(0, 80),
-        icons: await generatePwaIconSet(cleanLogo),
-      }
-    : {
-        appName: (appName || 'GUNZ Billing Enterprise').slice(0, 80),
-        clearLogo: true,
-      };
+  const safeName = (appName || 'GUNZ Billing Enterprise').slice(0, 80);
+
+  let payload: Record<string, unknown>;
+  if (options?.clearLogo) {
+    payload = { appName: safeName, clearLogo: true };
+  } else if (cleanLogo) {
+    payload = {
+      appName: safeName,
+      icons: await generatePwaIconSet(cleanLogo),
+    };
+  } else {
+    // Never wipe existing custom server icons implicitly during initial mount/hydration
+    payload = { appName: safeName };
+  }
 
   const resp = await authorizedFetch('/api/pwa/branding', sessionToken, {
     method: 'POST',
@@ -171,6 +200,11 @@ export async function syncPwaBrandingToServer(
   const json = (await resp.json().catch(() => ({}))) as PwaBrandingSyncResult;
   if (!resp.ok || !json.success) {
     throw new Error(json.error || `Gagal memperbarui ikon aplikasi (HTTP ${resp.status}).`);
+  }
+
+  await clearManifestCacheStorage();
+  if (typeof window !== 'undefined' && json.meta) {
+    window.dispatchEvent(new CustomEvent('gunz-pwa-branding-updated', { detail: json.meta }));
   }
   return json;
 }
