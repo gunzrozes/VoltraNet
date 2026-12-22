@@ -216,10 +216,13 @@ h1, h2, h3, .font-display {
     visibility: hidden;
   }
   #invoice-print-root,
-  #invoice-print-root * {
+  #invoice-print-root *,
+  #finance-print-root,
+  #finance-print-root * {
     visibility: visible;
   }
-  #invoice-print-root {
+  #invoice-print-root,
+  #finance-print-root {
     position: absolute;
     left: 0;
     top: 0;
@@ -303,3 +306,27 @@ html.dark .sticky-shadow-right {
   }
 }
 
+/* Cross-device touch & viewport polish */
+.overflow-x-auto {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+}
+
+.overflow-y-auto {
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (max-width: 767px) and (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
+@supports (padding: env(safe-area-inset-bottom)) {
+  body {
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
+}

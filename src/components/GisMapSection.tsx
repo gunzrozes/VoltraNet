@@ -675,8 +675,8 @@ export const GisMapSection: React.FC<GisMapSectionProps> = ({
       <div ref={mapContainerRef} className="w-full h-[420px] sm:h-[460px] rounded-2xl border theme-border z-0 overflow-hidden" />
 
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
-          <div className="theme-card border theme-border rounded-3xl w-full max-w-md p-6 shadow-2xl space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 overflow-y-auto">
+          <div className="theme-card border theme-border rounded-3xl w-full max-w-md max-h-[92dvh] overflow-y-auto my-auto p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between pb-3 border-b theme-border">
               <h4 className="font-bold text-base flex items-center gap-2">
                 <Compass className="w-4 h-4 text-indigo-500" />

@@ -1,6 +1,39 @@
 import React, { useMemo, useState } from 'react';
-import { CheckCheck, Clock, Edit3, Headset, PlusCircle, Search, Wrench, X } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import {
+  CheckCheck,
+  Clock,
+  Download,
+  Edit3,
+  Headset,
+  PlusCircle,
+  Search,
+  Send,
+  Wrench,
+  X,
+} from 'lucide-react';
 import { ClientRecord, TicketRecord, TicketStatus } from '../types/billing';
+import { formatPhoneID } from '../lib/utils';
+
+function getTicketPriority(jenis: string): { label: string; className: string } {
+  const j = (jenis || '').toLowerCase();
+  if (j.includes('loss') || j.includes('putus')) {
+    return {
+      label: 'DARURAT',
+      className: 'text-rose-600 dark:text-rose-400 bg-rose-500/10',
+    };
+  }
+  if (j.includes('router') || j.includes('modem') || j.includes('mati')) {
+    return {
+      label: 'TINGGI',
+      className: 'text-amber-600 dark:text-amber-400 bg-amber-500/10',
+    };
+  }
+  return {
+    label: 'NORMAL',
+    className: 'text-blue-600 dark:text-blue-400 bg-blue-500/10',
+  };
+}
 
 interface TicketingTabProps {
   clients: ClientRecord[];
@@ -84,6 +117,61 @@ export const TicketingTab: React.FC<TicketingTabProps> = ({
     setEditingTicket(null);
   };
 
+  const getClientWa = (clientId: string) =>
+    clients.find((c) => c.id === clientId)?.wa || '';
+
+  const handleSendWaUpdate = (t: TicketRecord) => {
+    const rawWa = getClientWa(t.clientId);
+    if (!rawWa.trim()) {
+      notify('warning', `Nomor WhatsApp untuk ${t.clientName} belum diisi.`);
+      return;
+    }
+    const text = [
+      `Halo Bpk/Ibu *${t.clientName}*,`,
+      ``,
+      `Update status tiket gangguan Anda:`,
+      `• ID Tiket: *${t.ticketId}*`,
+      `• Keluhan: ${t.jenisKeluhan}`,
+      `• Status: *${t.status}*`,
+      t.solusi ? `• Catatan Teknisi: ${t.solusi}` : '',
+      ``,
+      `Terima kasih atas kesabarannya.`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+    const a = document.createElement('a');
+    a.href = `https://api.whatsapp.com/send?phone=${formatPhoneID(rawWa)}&text=${encodeURIComponent(text)}`;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.click();
+  };
+
+  const handleExportTicketsCsv = () => {
+    if (tickets.length === 0) {
+      notify('warning', 'Belum ada tiket gangguan untuk diekspor.');
+      return;
+    }
+    const esc = (v: string) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const headers = ['ID Tiket', 'ID Klien', 'Nama Klien', 'Keluhan', 'Prioritas', 'Tgl Lapor', 'Status', 'Keterangan', 'Solusi'];
+    const rows = tickets.map((t) =>
+      [t.ticketId, t.clientId, t.clientName, t.jenisKeluhan, getTicketPriority(t.jenisKeluhan).label, t.tglLapor, t.status, t.keterangan, t.solusi || '']
+        .map(esc)
+        .join(',')
+    );
+    const blob = new Blob([`\uFEFF${headers.map(esc).join(',')}\n${rows.join('\n')}`], {
+      type: 'text/csv;charset=utf-8;',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Tiket_Gangguan_${new Date().toISOString().split('T')[0]}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    notify('success', 'Data tiket gangguan CSV berhasil diunduh!');
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -92,19 +180,28 @@ export const TicketingTab: React.FC<TicketingTabProps> = ({
             Tiket Gangguan &amp; Perbaikan
           </h2>
           <p className="text-sm theme-text-muted mt-1">
-            Pencatatan keluhan teknis (Loss Merah, Kabel Putus, Internet Lambat) dan pelacakan penanganan.
+            Pencatatan keluhan teknis (Loss Merah, Kabel Putus, Internet Lambat), prioritas, dan update langsung via WA.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            setNewClientId(clients[0]?.id || '');
-            setCreateOpen(true);
-          }}
-          className="px-4 py-2.5 rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0"
-        >
-          <PlusCircle className="w-4 h-4" /> Buat Tiket Manual
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={handleExportTicketsCsv}
+            className="px-3.5 py-2.5 rounded-xl border theme-border bg-slate-50/90 dark:bg-slate-900/70 hover:bg-slate-100 dark:hover:bg-slate-800 font-bold text-xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+          >
+            <Download className="w-4 h-4 text-emerald-500" /> Export CSV
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setNewClientId(clients[0]?.id || '');
+              setCreateOpen(true);
+            }}
+            className="px-4 py-2.5 rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <PlusCircle className="w-4 h-4" /> Buat Tiket Manual
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -173,47 +270,64 @@ export const TicketingTab: React.FC<TicketingTabProps> = ({
             Tidak ada tiket gangguan pada kategori ini.
           </div>
         ) : (
-          filtered.map((t) => (
-            <div key={t.ticketId} className="theme-card border theme-border rounded-2xl p-4 space-y-2.5">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="font-mono text-xs font-bold text-rose-500">{t.ticketId}</p>
-                  <p className="font-bold text-sm truncate">{t.clientName}</p>
-                  <p className="text-[11px] theme-text-muted">
-                    {t.jenisKeluhan} · {t.tglLapor}
-                  </p>
+          filtered.map((t) => {
+            const prio = getTicketPriority(t.jenisKeluhan);
+            return (
+              <div key={t.ticketId} className="theme-card border theme-border rounded-2xl p-4 space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <p className="font-mono text-xs font-bold text-rose-500">{t.ticketId}</p>
+                      <span className={`text-[9px] font-black px-1.5 py-0.5 rounded ${prio.className}`}>
+                        {prio.label}
+                      </span>
+                    </div>
+                    <p className="font-bold text-sm truncate mt-0.5">{t.clientName}</p>
+                    <p className="text-[11px] theme-text-muted">
+                      {t.jenisKeluhan} · {t.tglLapor}
+                    </p>
+                  </div>
+                  <span
+                    className={`text-xs font-bold shrink-0 ${
+                      t.status === 'Selesai'
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : t.status === 'Dikerjakan'
+                        ? 'text-blue-600 dark:text-blue-400'
+                        : 'text-amber-600 dark:text-amber-400'
+                    }`}
+                  >
+                    {t.status}
+                  </span>
                 </div>
-                <span
-                  className={`text-xs font-bold shrink-0 ${
-                    t.status === 'Selesai'
-                      ? 'text-emerald-600 dark:text-emerald-400'
-                      : t.status === 'Dikerjakan'
-                      ? 'text-blue-600 dark:text-blue-400'
-                      : 'text-amber-600 dark:text-amber-400'
-                  }`}
-                >
-                  {t.status}
-                </span>
+                <p className="text-xs leading-relaxed">{t.keterangan}</p>
+                {t.solusi && (
+                  <p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                    Solusi: {t.solusi}
+                  </p>
+                )}
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingTicket(t);
+                      setEditStatus(t.status);
+                      setEditSolusi(t.solusi || '');
+                    }}
+                    className="py-2 rounded-xl bg-[var(--primary)] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" /> Update
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSendWaUpdate(t)}
+                    className="py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Send className="w-3.5 h-3.5" /> Kabari WA
+                  </button>
+                </div>
               </div>
-              <p className="text-xs leading-relaxed">{t.keterangan}</p>
-              {t.solusi && (
-                <p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-                  Solusi: {t.solusi}
-                </p>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingTicket(t);
-                  setEditStatus(t.status);
-                  setEditSolusi(t.solusi || '');
-                }}
-                className="w-full py-2 rounded-xl bg-[var(--primary)] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <Edit3 className="w-3.5 h-3.5" /> Update Status
-              </button>
-            </div>
-          ))
+            );
+          })
         )}
       </div>
 
@@ -240,49 +354,65 @@ export const TicketingTab: React.FC<TicketingTabProps> = ({
                   </td>
                 </tr>
               ) : (
-                filtered.map((t) => (
-                  <tr key={t.ticketId} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                    <td className="p-4 font-mono font-bold text-rose-500">{t.ticketId}</td>
-                    <td className="p-4 font-bold">
-                      {t.clientName}
-                      <div className="text-[11px] theme-text-muted font-mono font-normal">ID: {t.clientId}</div>
-                    </td>
-                    <td className="p-4 font-bold text-rose-500 text-xs">{t.jenisKeluhan}</td>
-                    <td className="p-4 text-xs theme-text-muted">{t.tglLapor}</td>
-                    <td className="p-4 max-w-xs whitespace-normal">
-                      <p className="text-xs font-medium">{t.keterangan}</p>
-                      {t.solusi && (
-                        <p className="text-[11px] text-emerald-500 font-bold mt-1">Solusi: {t.solusi}</p>
-                      )}
-                    </td>
-                    <td className="p-4">
-                      <span
-                        className={`text-xs font-bold ${
-                          t.status === 'Selesai'
-                            ? 'text-emerald-600 dark:text-emerald-400'
-                            : t.status === 'Dikerjakan'
-                            ? 'text-blue-600 dark:text-blue-400'
-                            : 'text-amber-600 dark:text-amber-400'
-                        }`}
-                      >
-                        {t.status}
-                      </span>
-                    </td>
-                    <td className="p-4 text-center">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingTicket(t);
-                          setEditStatus(t.status);
-                          setEditSolusi(t.solusi || '');
-                        }}
-                        className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" /> Update
-                      </button>
-                    </td>
-                  </tr>
-                ))
+                filtered.map((t) => {
+                  const prio = getTicketPriority(t.jenisKeluhan);
+                  return (
+                    <tr key={t.ticketId} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                      <td className="p-4">
+                        <div className="font-mono font-bold text-rose-500">{t.ticketId}</div>
+                        <span className={`inline-block mt-1 text-[9px] font-black px-1.5 py-0.5 rounded ${prio.className}`}>
+                          {prio.label}
+                        </span>
+                      </td>
+                      <td className="p-4 font-bold">
+                        {t.clientName}
+                        <div className="text-[11px] theme-text-muted font-mono font-normal">ID: {t.clientId}</div>
+                      </td>
+                      <td className="p-4 font-bold text-rose-500 text-xs">{t.jenisKeluhan}</td>
+                      <td className="p-4 text-xs theme-text-muted">{t.tglLapor}</td>
+                      <td className="p-4 max-w-xs whitespace-normal">
+                        <p className="text-xs font-medium">{t.keterangan}</p>
+                        {t.solusi && (
+                          <p className="text-[11px] text-emerald-500 font-bold mt-1">Solusi: {t.solusi}</p>
+                        )}
+                      </td>
+                      <td className="p-4">
+                        <span
+                          className={`text-xs font-bold ${
+                            t.status === 'Selesai'
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : t.status === 'Dikerjakan'
+                              ? 'text-blue-600 dark:text-blue-400'
+                              : 'text-amber-600 dark:text-amber-400'
+                          }`}
+                        >
+                          {t.status}
+                        </span>
+                      </td>
+                      <td className="p-4 text-center space-x-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingTicket(t);
+                            setEditStatus(t.status);
+                            setEditSolusi(t.solusi || '');
+                          }}
+                          className="px-2.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" /> Update
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSendWaUpdate(t)}
+                          className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                          title="Kirim update status via WhatsApp"
+                        >
+                          <Send className="w-3.5 h-3.5" /> WA
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -290,9 +420,22 @@ export const TicketingTab: React.FC<TicketingTabProps> = ({
       </div>
 
       {/* CREATE TICKET MODAL */}
+      <AnimatePresence>
       {createOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md theme-card border theme-border rounded-[2rem] shadow-2xl p-6 space-y-4">
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          onClick={(e) => { if (e.target === e.currentTarget) setCreateOpen(false); }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 backdrop-blur-sm p-4 overflow-y-auto"
+        >
+          <motion.div
+            initial={{ opacity: 0, scale: 0.95, y: 10 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.96, y: 8 }}
+            transition={{ type: 'spring', stiffness: 380, damping: 28 }}
+            className="w-full max-w-md max-h-[92dvh] overflow-y-auto theme-card border theme-border rounded-[2rem] shadow-2xl p-6 space-y-4 my-auto"
+          >
             <div className="flex justify-between items-center border-b theme-border pb-3">
               <h3 className="font-bold text-lg text-rose-500 flex items-center gap-2">
                 <Headset className="w-5 h-5" /> Buat Tiket Gangguan
@@ -361,14 +504,28 @@ export const TicketingTab: React.FC<TicketingTabProps> = ({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+          </motion.div>
+        </motion.div>
       )}
+      </AnimatePresence>
 
       {/* UPDATE TICKET MODAL */}
+      <AnimatePresence>
       {editingTicket && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md theme-card border theme-border rounded-[2rem] shadow-2xl p-6 space-y-4">
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          onClick={(e) => { if (e.target === e.currentTarget) setEditingTicket(null); }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 backdrop-blur-sm p-4 overflow-y-auto"
+        >
+          <motion.div
+            initial={{ opacity: 0, scale: 0.95, y: 10 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.96, y: 8 }}
+            transition={{ type: 'spring', stiffness: 380, damping: 28 }}
+            className="w-full max-w-md max-h-[92dvh] overflow-y-auto theme-card border theme-border rounded-[2rem] shadow-2xl p-6 space-y-4 my-auto"
+          >
             <div className="flex justify-between items-center border-b theme-border pb-3">
               <h3 className="font-bold text-lg text-blue-500 flex items-center gap-2">
                 <Wrench className="w-5 h-5" /> Update Status Perbaikan
@@ -422,9 +579,10 @@ export const TicketingTab: React.FC<TicketingTabProps> = ({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+          </motion.div>
+        </motion.div>
       )}
+      </AnimatePresence>
     </div>
   );
 };

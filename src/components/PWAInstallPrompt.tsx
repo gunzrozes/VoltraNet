@@ -20,8 +20,8 @@ const InstallGuideModal: React.FC<InstallGuideModalProps> = ({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-xs p-3 sm:p-4">
-      <div className="w-full max-w-md rounded-2xl theme-card border theme-border p-5 sm:p-6 shadow-2xl space-y-4">
+    <div className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto">
+      <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl theme-card border theme-border p-5 sm:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl space-y-4">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <img

@@ -248,7 +248,7 @@ export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
         whileTap={{ scale: 0.95 }}
         type="button"
         onClick={() => setOpen(true)}
-        className="fixed bottom-[calc(4.85rem+env(safe-area-inset-bottom))] lg:bottom-6 right-4 z-30 h-11 px-4 rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-white shadow-xl shadow-blue-500/25 flex items-center gap-2 font-bold text-xs cursor-pointer whitespace-nowrap"
+        className="fixed bottom-[calc(5.15rem+env(safe-area-inset-bottom))] lg:bottom-6 right-4 z-30 h-11 px-4 rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-white shadow-xl shadow-blue-500/25 flex items-center gap-2 font-bold text-xs cursor-pointer whitespace-nowrap"
         aria-label="Buka Asisten Teknis AI"
       >
         <span className="relative flex h-2 w-2 shrink-0">
@@ -268,7 +268,7 @@ export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
               animate={{ x: 0 }}
               exit={{ x: '100%' }}
               transition={{ type: 'spring', damping: 28, stiffness: 300 }}
-              className="w-full max-w-md h-full bg-white dark:bg-slate-900 border-l theme-border shadow-2xl flex flex-col"
+              className="w-full max-w-md h-[100dvh] bg-white dark:bg-slate-900 border-l theme-border shadow-2xl flex flex-col pt-[env(safe-area-inset-top)]"
             >
               {/* Header */}
               <div className="p-4 border-b theme-border flex items-center justify-between">
@@ -407,7 +407,7 @@ export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
                   e.preventDefault();
                   sendQuestion(input);
                 }}
-                className="p-3 border-t theme-border flex gap-2"
+                className="p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t theme-border flex gap-2"
               >
                 <input
                   type="text"

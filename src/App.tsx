@@ -13,6 +13,7 @@ import {
   Moon,
   Palette,
   RefreshCw,
+  Search,
   Settings,
   Sun,
   Users,
@@ -113,6 +114,9 @@ import { PengaturanTab } from './components/PengaturanTab';
 import { PublicPortalView } from './components/PublicPortalView';
 import { AiAssistantDrawer } from './components/AiAssistantDrawer';
 import { OfflineIndicator, PWAInstallButton, PWAInstallPopup } from './components/PWAInstallPrompt';
+import { CommandPalette } from './components/CommandPalette';
+import { NotificationCenter } from './components/NotificationCenter';
+import { logActivity } from './lib/activityLog';
 
 const TAB_ORDER: Array<{ id: TabId; label: string; shortLabel: string; icon: React.ReactNode }> = [
   { id: 'dashboard', label: 'Dashboard Operasional', shortLabel: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4" /> },
@@ -225,6 +229,61 @@ function MainApplication() {
   const [tabDirection, setTabDirection] = useState<1 | -1>(1);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
+
+  // Global Ctrl+K / Cmd+K shortcut for Command Palette
+  useEffect(() => {
+    if (!isAuthenticated || portalMode) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isAuthenticated, portalMode]);
+
+  // Logged wrappers so real changes appear in NotificationCenter activity history
+  const loggedSaveClient = useCallback(
+    async (c: ClientRecord) => {
+      await saveClient(c);
+      logActivity('client', `Pelanggan disimpan: ${c.name}`, `${c.id} · ${c.package}`);
+    },
+    [saveClient]
+  );
+
+  const loggedDeleteClient = useCallback(
+    async (id: string) => {
+      await deleteClient(id);
+      logActivity('client', `Pelanggan dihapus`, `ID: ${id}`);
+    },
+    [deleteClient]
+  );
+
+  const loggedSaveTicket = useCallback(
+    async (t: TicketRecord) => {
+      await saveTicket(t);
+      logActivity('ticket', `Tiket ${t.status}: ${t.ticketId}`, `${t.clientName} · ${t.jenisKeluhan}`);
+    },
+    [saveTicket]
+  );
+
+  const loggedSaveExpense = useCallback(
+    async (exp: ExpenseRecord) => {
+      await saveExpense(exp);
+      logActivity('finance', `Pengeluaran dicatat`, `${exp.desc} (-Rp ${Number(exp.amount || 0).toLocaleString('id-ID')})`);
+    },
+    [saveExpense]
+  );
+
+  const loggedDeleteExpense = useCallback(
+    async (id: string) => {
+      await deleteExpense(id);
+      logActivity('finance', `Pengeluaran dihapus`, `ID: ${id}`);
+    },
+    [deleteExpense]
+  );
 
   const switchTab = useCallback(
     (nextTab: TabId) => {
@@ -1015,7 +1074,7 @@ function MainApplication() {
 
   return (
     <div
-      className="min-h-screen flex flex-col lg:flex-row relative"
+      className="min-h-[100dvh] flex flex-col lg:flex-row relative"
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
     >
@@ -1025,7 +1084,7 @@ function MainApplication() {
 
       {/* Desktop Sidebar */}
       <aside
-        className={`hidden lg:flex flex-col border-r theme-border theme-card shrink-0 sticky top-0 h-screen transition-all duration-300 z-20 ${
+        className={`hidden lg:flex flex-col border-r theme-border theme-card shrink-0 sticky top-0 h-[100dvh] transition-all duration-300 z-20 ${
           sidebarCollapsed ? 'w-20' : 'w-64'
         }`}
       >
@@ -1147,7 +1206,7 @@ function MainApplication() {
               animate={{ x: 0 }}
               exit={{ x: '-100%' }}
               transition={{ type: 'spring', damping: 28, stiffness: 300 }}
-              className="relative w-72 max-w-[85vw] h-full theme-card border-r theme-border p-4 flex flex-col z-10"
+              className="relative w-72 max-w-[85vw] h-[100dvh] theme-card border-r theme-border p-4 pt-[max(1rem,env(safe-area-inset-top))] flex flex-col z-10"
             >
               <div className="flex items-center justify-between pb-4 border-b theme-border">
                 <div className="flex items-center gap-2.5">
@@ -1234,7 +1293,23 @@ function MainApplication() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {/* Global Command Palette Trigger */}
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.94 }}
+              onClick={() => setCommandOpen(true)}
+              className="min-w-[38px] min-h-[38px] px-2 sm:px-3 flex items-center justify-center gap-2 rounded-xl border theme-border hover:bg-slate-500/10 transition-colors cursor-pointer shrink-0 text-xs theme-text-muted"
+              title="Pencarian cepat (Ctrl+K)"
+              aria-label="Cari cepat"
+            >
+              <Search className="w-4 h-4 shrink-0" />
+              <span className="hidden xl:inline font-medium">Cari...</span>
+              <kbd className="hidden xl:inline px-1.5 py-0.5 rounded border theme-border bg-slate-100/70 dark:bg-slate-800/70 font-mono text-[10px]">
+                ⌘K
+              </kbd>
+            </motion.button>
+
             {/* Real-time Autosave Indicator */}
             <div
               className={`hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-[11px] font-bold ${
@@ -1260,6 +1335,13 @@ function MainApplication() {
                 </>
               )}
             </div>
+
+            <NotificationCenter
+              clients={clients}
+              tickets={tickets}
+              telemetry={telemetry}
+              onNavigateTab={switchTab}
+            />
 
             <PWAInstallButton appName={config.appName} compact />
 
@@ -1312,7 +1394,7 @@ function MainApplication() {
                   sessionToken={sessionToken}
                   portalUrl={`${portalBaseUrl}?portal=client`}
                   onRefresh={refreshTelemetry}
-                  onSaveClient={saveClient}
+                  onSaveClient={loggedSaveClient}
                   onSaveOdp={saveOdp}
                   onDeleteOdp={deleteOdp}
                   onSaveGisClient={saveGisClient}
@@ -1328,8 +1410,8 @@ function MainApplication() {
                   clients={clients}
                   sessionToken={sessionToken}
                   portalBaseUrl={portalBaseUrl}
-                  onSaveClient={saveClient}
-                  onDeleteClient={deleteClient}
+                  onSaveClient={loggedSaveClient}
+                  onDeleteClient={loggedDeleteClient}
                   onUpdateConfig={updateConfig}
                   notify={notify}
                 />
@@ -1341,7 +1423,7 @@ function MainApplication() {
                   clients={clients}
                   sessionToken={sessionToken}
                   portalBaseUrl={portalBaseUrl}
-                  onSaveClient={saveClient}
+                  onSaveClient={loggedSaveClient}
                   notify={notify}
                 />
               )}
@@ -1350,7 +1432,7 @@ function MainApplication() {
                 <TicketingTab
                   clients={clients}
                   tickets={tickets}
-                  onSaveTicket={saveTicket}
+                  onSaveTicket={loggedSaveTicket}
                   notify={notify}
                 />
               )}
@@ -1359,8 +1441,8 @@ function MainApplication() {
                 <LaporanTab
                   clients={clients}
                   expenses={expenses}
-                  onSaveExpense={saveExpense}
-                  onDeleteExpense={deleteExpense}
+                  onSaveExpense={loggedSaveExpense}
+                  onDeleteExpense={loggedDeleteExpense}
                   notify={notify}
                 />
               )}
@@ -1469,7 +1551,22 @@ function MainApplication() {
         tickets={tickets}
         telemetry={telemetry}
         onNavigateTab={switchTab}
-        onSaveClient={saveClient}
+        onSaveClient={loggedSaveClient}
+        notify={notify}
+      />
+
+      {/* Global Quick Search / Command Palette (Ctrl+K) */}
+      <CommandPalette
+        open={commandOpen}
+        onClose={() => setCommandOpen(false)}
+        clients={clients}
+        tickets={tickets}
+        portalBaseUrl={portalBaseUrl}
+        isDarkActive={isDarkActive}
+        onNavigateTab={switchTab}
+        onRefreshTelemetry={refreshTelemetry}
+        onToggleDark={handleToggleDark}
+        onOpenPortalGlobal={() => setPortalMode(true)}
         notify={notify}
       />
     </div>

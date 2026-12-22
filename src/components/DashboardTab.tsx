@@ -1902,14 +1902,14 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
             onClick={(e) => {
               if (e.target === e.currentTarget) setQueueModalOpen(false);
             }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 backdrop-blur-sm p-4"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 backdrop-blur-sm p-4 overflow-y-auto"
           >
             <motion.div
               initial={{ opacity: 0, scale: 0.94, y: 12 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 10 }}
               transition={SPRING_FAST}
-              className="w-full max-w-md theme-card border theme-border rounded-3xl p-6 space-y-4 shadow-2xl"
+              className="w-full max-w-md max-h-[92dvh] overflow-y-auto my-auto theme-card border theme-border rounded-3xl p-6 space-y-4 shadow-2xl"
             >
               <div className="flex justify-between items-center border-b theme-border pb-3">
                 <h3 className="font-bold text-base flex items-center gap-2">

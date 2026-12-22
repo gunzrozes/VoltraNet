@@ -14,7 +14,9 @@ import {
   DollarSign,
   Download,
   AlertCircle,
+  Layers,
   Plus,
+  Printer,
   Trash2,
   TrendingUp,
   Wallet,
@@ -23,6 +25,15 @@ import { ClientRecord, ExpenseRecord, LIST_BULAN } from '../types/billing';
 import { formatRupiah } from '../lib/utils';
 
 Chart.register(BarController, BarElement, CategoryScale, LinearScale, Tooltip, Legend);
+
+const EXPENSE_CATEGORIES = [
+  'Bandwidth',
+  'Listrik/Tower',
+  'Kabel/FO',
+  'Modem/ONT',
+  'Gaji Teknisi',
+  'Lainnya',
+] as const;
 
 interface LaporanTabProps {
   clients: ClientRecord[];
@@ -50,8 +61,10 @@ export const LaporanTab: React.FC<LaporanTabProps> = ({
 
   // Expense form state
   const [expDate, setExpDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [expCategory, setExpCategory] = useState<string>('Bandwidth');
   const [expDesc, setExpDesc] = useState('');
   const [expAmount, setExpAmount] = useState('');
+  const [confirmDeleteExpId, setConfirmDeleteExpId] = useState<string | null>(null);
 
   // Financial aggregates
   const report = useMemo(() => {
@@ -87,13 +100,36 @@ export const LaporanTab: React.FC<LaporanTabProps> = ({
 
     const totalExpenses = expenses.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
     const netCashFlow = totalLunas - totalExpenses;
+    const totalProjection = totalLunas + totalNunggak;
+    const collectionRate = totalProjection > 0 ? Math.round((totalLunas / totalProjection) * 100) : 0;
+    const arpu =
+      clients.length > 0
+        ? Math.round(clients.reduce((s, c) => s + (Number(c.price) || 0), 0) / clients.length)
+        : 0;
+    const expenseRatio = totalLunas > 0 ? Math.round((totalExpenses / totalLunas) * 100) : 0;
+
+    const packageMap = new Map<string, { name: string; clients: number; monthlyRevenue: number }>();
+    clients.forEach((c) => {
+      const key = (c.package || 'Lainnya').trim();
+      const prev = packageMap.get(key) || { name: key, clients: 0, monthlyRevenue: 0 };
+      prev.clients += 1;
+      prev.monthlyRevenue += Number(c.price) || 0;
+      packageMap.set(key, prev);
+    });
+    const packageBreakdown = Array.from(packageMap.values()).sort(
+      (a, b) => b.monthlyRevenue - a.monthlyRevenue
+    );
 
     return {
       totalLunas,
       totalNunggak,
-      totalProjection: totalLunas + totalNunggak,
+      totalProjection,
       totalExpenses,
       netCashFlow,
+      collectionRate,
+      arpu,
+      expenseRatio,
+      packageBreakdown,
       monthLunas,
       monthNunggak,
       annualMap,
@@ -248,6 +284,35 @@ export const LaporanTab: React.FC<LaporanTabProps> = ({
     notify('success', 'File CSV berhasil diexport!');
   };
 
+  const handleExportFinanceCsv = () => {
+    const lines: string[] = [];
+    lines.push('BAGIAN,ITEM,TANGGAL/PERIODE,NILAI (RP)');
+    lines.push(`RINGKASAN,Total Pemasukan Lunas,-,${report.totalLunas}`);
+    lines.push(`RINGKASAN,Total Piutang Nunggak,-,${report.totalNunggak}`);
+    lines.push(`RINGKASAN,Total Pengeluaran,-,${report.totalExpenses}`);
+    lines.push(`RINGKASAN,Net Cash Flow,-,${report.netCashFlow}`);
+    lines.push(`RINGKASAN,ARPU Bulanan,-,${report.arpu}`);
+    lines.push(`RINGKASAN,Collection Rate (%),-,${report.collectionRate}`);
+    LIST_BULAN.forEach((m, idx) => {
+      lines.push(`BULANAN,Lunas ${m},${m},${report.monthLunas[idx]}`);
+      lines.push(`BULANAN,Nunggak ${m},${m},${report.monthNunggak[idx]}`);
+    });
+    expenses.forEach((exp) => {
+      lines.push(`PENGELUARAN,"${exp.desc.replace(/"/g, '""')}",${exp.date},${exp.amount}`);
+    });
+
+    const blob = new Blob([`\uFEFF${lines.join('\n')}`], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `LabaRugi_Pengeluaran_${new Date().toISOString().split('T')[0]}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    notify('success', 'Laporan Laba-Rugi & Pengeluaran CSV berhasil diunduh!');
+  };
+
   const handleAddExpense = async (e: React.FormEvent) => {
     e.preventDefault();
     const numericAmount = Number(expAmount);
@@ -255,10 +320,12 @@ export const LaporanTab: React.FC<LaporanTabProps> = ({
       notify('error', 'Isi deskripsi dan nominal pengeluaran dengan benar.');
       return;
     }
+    const cleanDesc = expDesc.trim();
+    const taggedDesc = cleanDesc.startsWith('[') ? cleanDesc : `[${expCategory}] ${cleanDesc}`;
     const newExp: ExpenseRecord = {
       id: `EXP-${Date.now()}`,
       date: expDate || new Date().toISOString().split('T')[0],
-      desc: expDesc.trim(),
+      desc: taggedDesc,
       amount: numericAmount,
     };
     await onSaveExpense(newExp);
@@ -267,24 +334,54 @@ export const LaporanTab: React.FC<LaporanTabProps> = ({
     notify('success', 'Pengeluaran operasional tercatat dan tersinkronisasi.');
   };
 
+  const handleDeleteExpenseClick = async (exp: ExpenseRecord) => {
+    if (confirmDeleteExpId !== exp.id) {
+      setConfirmDeleteExpId(exp.id);
+      notify('warning', `Ketuk lagi tombol hapus untuk "${exp.desc}".`);
+      window.setTimeout(() => {
+        setConfirmDeleteExpId((prev) => (prev === exp.id ? null : prev));
+      }, 4500);
+      return;
+    }
+    setConfirmDeleteExpId(null);
+    await onDeleteExpense(exp.id);
+    notify('info', 'Catatan pengeluaran dihapus.');
+  };
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div className="space-y-6" id="finance-print-root">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
             Laporan Finansial &amp; Estimator ROI
           </h2>
           <p className="text-sm theme-text-muted mt-1">
-            Analisis pendapatan, piutang, arus kas, dan kalkulator bisnis RT-RW NET.
+            Analisis pendapatan, piutang, ARPU, arus kas, dan kalkulator bisnis RT-RW NET.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={handleExportCsv}
-          className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold transition-colors flex items-center justify-center gap-2 cursor-pointer text-sm whitespace-nowrap shrink-0"
-        >
-          <Download className="w-4 h-4" /> Export CSV
-        </button>
+        <div className="flex flex-wrap items-center gap-2 no-print">
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="px-3.5 py-2.5 rounded-xl border theme-border bg-slate-50/90 dark:bg-slate-900/70 hover:bg-slate-100 dark:hover:bg-slate-800 font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer text-xs whitespace-nowrap"
+          >
+            <Printer className="w-4 h-4 text-blue-500" /> Cetak / PDF
+          </button>
+          <button
+            type="button"
+            onClick={handleExportFinanceCsv}
+            className="px-3.5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer text-xs whitespace-nowrap"
+          >
+            <Download className="w-4 h-4" /> CSV Laba-Rugi
+          </button>
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            className="px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer text-xs whitespace-nowrap"
+          >
+            <Download className="w-4 h-4" /> CSV Klien
+          </button>
+        </div>
       </div>
 
       {/* 4 Financial KPI Cards */}
@@ -337,6 +434,78 @@ export const LaporanTab: React.FC<LaporanTabProps> = ({
           </p>
         </div>
       </div>
+
+      {/* Key ISP Financial Health Metrics */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="theme-card border theme-border p-4 rounded-2xl flex items-center justify-between gap-3">
+          <div>
+            <p className="text-[11px] font-bold uppercase theme-text-muted">ARPU Rata-Rata / Bln</p>
+            <p className="text-xl font-black mt-0.5 tabular-nums">{formatRupiah(report.arpu)}</p>
+          </div>
+          <span className="text-xs font-mono font-bold theme-text-muted tabular-nums">
+            {clients.length} klien
+          </span>
+        </div>
+        <div className="theme-card border theme-border p-4 rounded-2xl flex items-center justify-between gap-3">
+          <div>
+            <p className="text-[11px] font-bold uppercase theme-text-muted">Rasio Tertagih</p>
+            <p className="text-xl font-black text-emerald-600 dark:text-emerald-400 mt-0.5 tabular-nums">
+              {report.collectionRate}%
+            </p>
+          </div>
+          <div className="w-20 h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden shrink-0">
+            <div
+              className="h-full rounded-full bg-emerald-500"
+              style={{ width: `${Math.min(100, report.collectionRate)}%` }}
+            />
+          </div>
+        </div>
+        <div className="theme-card border theme-border p-4 rounded-2xl flex items-center justify-between gap-3">
+          <div>
+            <p className="text-[11px] font-bold uppercase theme-text-muted">Rasio Beban / Omset</p>
+            <p
+              className={`text-xl font-black mt-0.5 tabular-nums ${
+                report.expenseRatio > 70
+                  ? 'text-rose-600 dark:text-rose-400'
+                  : 'text-blue-600 dark:text-blue-400'
+              }`}
+            >
+              {report.expenseRatio}%
+            </p>
+          </div>
+          <Layers className="w-5 h-5 text-blue-500 shrink-0" />
+        </div>
+      </div>
+
+      {/* Real Package Revenue Breakdown */}
+      {report.packageBreakdown.length > 0 && (
+        <div className="theme-card border theme-border rounded-2xl p-5 space-y-3">
+          <div className="flex items-center justify-between border-b theme-border pb-2.5">
+            <h3 className="font-bold text-sm flex items-center gap-2">
+              <Layers className="w-4 h-4 text-indigo-500" /> Proyeksi Omset per Paket (Bulanan)
+            </h3>
+            <span className="text-[11px] font-mono theme-text-muted tabular-nums">
+              {report.packageBreakdown.length} paket
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {report.packageBreakdown.map((pkg) => (
+              <div
+                key={pkg.name}
+                className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border theme-border space-y-1"
+              >
+                <p className="text-xs font-bold truncate">{pkg.name}</p>
+                <p className="font-mono font-black text-base text-blue-600 dark:text-blue-400 tabular-nums">
+                  {formatRupiah(pkg.monthlyRevenue)}
+                </p>
+                <p className="text-[11px] theme-text-muted tabular-nums">
+                  {pkg.clients} pelanggan aktif
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* ROI Calculator */}
       <div className="theme-card border theme-border rounded-2xl p-5 sm:p-6 space-y-4">
@@ -507,33 +676,45 @@ export const LaporanTab: React.FC<LaporanTabProps> = ({
               {expenses.length} Catatan
             </span>
           </div>
-          <form onSubmit={handleAddExpense} className="flex flex-col sm:flex-row gap-2 mb-4">
+          <form onSubmit={handleAddExpense} className="grid grid-cols-1 sm:grid-cols-12 gap-2 mb-4 no-print">
             <input
               type="date"
               value={expDate}
               onChange={(e) => setExpDate(e.target.value)}
-              className="border theme-border bg-slate-50 dark:bg-slate-900/50 p-2.5 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-rose-500"
+              className="sm:col-span-3 border theme-border bg-slate-50 dark:bg-slate-900/50 p-2.5 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-rose-500"
             />
+            <select
+              value={expCategory}
+              onChange={(e) => setExpCategory(e.target.value)}
+              className="sm:col-span-3 border theme-border bg-slate-50 dark:bg-slate-900/50 p-2.5 rounded-xl text-xs font-bold focus:outline-none focus:ring-2 focus:ring-rose-500 cursor-pointer"
+              aria-label="Kategori pengeluaran"
+            >
+              {EXPENSE_CATEGORIES.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
             <input
               type="text"
               value={expDesc}
               onChange={(e) => setExpDesc(e.target.value)}
-              placeholder="Beli Kabel LAN / Bandwidth..."
-              className="border theme-border bg-slate-50 dark:bg-slate-900/50 p-2.5 rounded-xl flex-1 text-sm focus:outline-none focus:ring-2 focus:ring-rose-500"
+              placeholder="Deskripsi biaya..."
+              className="sm:col-span-6 border theme-border bg-slate-50 dark:bg-slate-900/50 p-2.5 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-rose-500"
             />
             <input
               type="number"
               value={expAmount}
               onChange={(e) => setExpAmount(e.target.value)}
-              placeholder="Nominal"
-              className="border theme-border bg-slate-50 dark:bg-slate-900/50 p-2.5 rounded-xl sm:w-32 text-sm focus:outline-none focus:ring-2 focus:ring-rose-500 tabular-nums"
+              placeholder="Nominal (Rp)"
+              className="sm:col-span-9 border theme-border bg-slate-50 dark:bg-slate-900/50 p-2.5 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-rose-500 tabular-nums"
             />
             <button
               type="submit"
-              className="bg-rose-500 hover:bg-rose-600 text-white px-4 py-2.5 rounded-xl transition shadow-md flex items-center justify-center cursor-pointer"
+              className="sm:col-span-3 bg-rose-500 hover:bg-rose-600 text-white px-4 py-2.5 rounded-xl transition shadow-md flex items-center justify-center gap-1.5 text-xs font-bold cursor-pointer"
               aria-label="Tambah Pengeluaran"
             >
-              <Plus className="w-4 h-4" />
+              <Plus className="w-4 h-4" /> Tambah
             </button>
           </form>
 
@@ -543,30 +724,38 @@ export const LaporanTab: React.FC<LaporanTabProps> = ({
                 Belum ada catatan pengeluaran operasional.
               </li>
             ) : (
-              expenses.map((exp) => (
-                <li
-                  key={exp.id}
-                  className="py-2.5 flex items-center justify-between gap-3 text-sm"
-                >
-                  <div>
-                    <p className="font-bold">{exp.desc}</p>
-                    <p className="text-[11px] theme-text-muted font-mono">{exp.date}</p>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span className="font-black text-rose-500 tabular-nums">
-                      -{formatRupiah(exp.amount)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteExpense(exp.id)}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer"
-                      aria-label="Hapus pengeluaran"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </li>
-              ))
+              expenses.map((exp) => {
+                const isConfirming = confirmDeleteExpId === exp.id;
+                return (
+                  <li
+                    key={exp.id}
+                    className="py-2.5 flex items-center justify-between gap-3 text-sm"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-bold text-xs sm:text-sm truncate">{exp.desc}</p>
+                      <p className="text-[11px] theme-text-muted font-mono">{exp.date}</p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="font-black text-xs sm:text-sm text-rose-500 tabular-nums">
+                        -{formatRupiah(exp.amount)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteExpenseClick(exp)}
+                        className={`px-2 py-1.5 rounded-lg text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors no-print ${
+                          isConfirming
+                            ? 'bg-rose-600 text-white'
+                            : 'text-slate-400 hover:text-rose-500 hover:bg-rose-500/10'
+                        }`}
+                        aria-label="Hapus pengeluaran"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        {isConfirming ? 'Yakin?' : ''}
+                      </button>
+                    </div>
+                  </li>
+                );
+              })
             )}
           </ul>
         </div>
