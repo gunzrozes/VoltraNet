@@ -283,7 +283,7 @@ async function startServer() {
 
   app.get('/manifest.webmanifest', (_req, res) => {
     res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-store, must-revalidate');
+    res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
     res.json(buildDynamicManifest());
   });
 

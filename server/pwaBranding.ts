@@ -50,7 +50,8 @@ export function readPwaBrandingMeta(): PwaBrandingMeta {
       const parsed = JSON.parse(fs.readFileSync(META_FILE, 'utf8')) as Partial<PwaBrandingMeta>;
       const hasFiles =
         fs.existsSync(path.join(BRANDING_DIR, 'icon-192.png')) &&
-        fs.existsSync(path.join(BRANDING_DIR, 'icon-512.png'));
+        fs.existsSync(path.join(BRANDING_DIR, 'icon-512.png')) &&
+        fs.existsSync(path.join(BRANDING_DIR, 'icon-maskable-512.png'));
       const appName = String(parsed.appName || 'GUNZ Billing Enterprise').slice(0, 80);
       return {
         appName,

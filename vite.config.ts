@@ -17,19 +17,58 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        manifest: false,
-        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
+        includeAssets: ['icon.svg'],
+        manifest: {
+          id: normalizedBase,
+          name: 'GUNZ Billing Enterprise',
+          short_name: 'GUNZ ISP',
+          description: 'Platform Billing ISP & Manajemen MikroTik dengan Peta GIS ODP, Invoice QRIS Dinamis, Broadcast WA, dan Sinkronisasi Cloud.',
+          theme_color: '#2563eb',
+          background_color: '#0f172a',
+          display: 'standalone',
+          orientation: 'any',
+          start_url: normalizedBase,
+          scope: normalizedBase,
+          lang: 'id',
+          icons: [
+            {
+              src: assetUrl('pwa-192x192.png'),
+              sizes: '192x192',
+              type: 'image/png',
+              purpose: 'any',
+            },
+            {
+              src: assetUrl('pwa-512x512.png'),
+              sizes: '512x512',
+              type: 'image/png',
+              purpose: 'any',
+            },
+            {
+              src: assetUrl('pwa-maskable-512x512.png'),
+              sizes: '512x512',
+              type: 'image/png',
+              purpose: 'maskable',
+            },
+          ],
+        },
         workbox: {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          globPatterns: ['**/*.{js,css,html,ico,svg,woff,woff2}'],
+          globIgnores: ['**/assets/aistudio/**', 'pwa-*.png', 'apple-touch-icon.png'],
           navigateFallback: assetUrl('index.html'),
-          navigateFallbackDenylist: [/^\/api\//, /\/api\//, /^\/manifest\.webmanifest/],
+          navigateFallbackDenylist: [/^\/api\//, /\/api\//, /manifest\.webmanifest/],
           runtimeCaching: [
             {
-              urlPattern: ({url}) =>
-                url.pathname.startsWith('/api/') ||
-                url.pathname === '/manifest.webmanifest',
+              urlPattern: ({url}) => url.pathname.startsWith('/api/'),
               handler: 'NetworkOnly',
+            },
+            {
+              urlPattern: ({url}) => url.pathname.endsWith('/manifest.webmanifest'),
+              handler: 'NetworkFirst',
+              options: {
+                cacheName: 'pwa-manifest-cache',
+                networkTimeoutSeconds: 4,
+              },
             },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

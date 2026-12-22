@@ -117,15 +117,10 @@ export function applyClientHeadBranding(
   }
 
   const hasCustom = Boolean(logoUrl && logoUrl.trim());
-  if (hasCustom) {
-    const iconHref = version
-      ? `/api/pwa/icon-192.png?v=${version}`
-      : logoUrl.trim();
-    const appleHref = version
-      ? `/api/pwa/apple-touch-icon.png?v=${version}`
-      : logoUrl.trim();
+  if (hasCustom && version) {
+    const iconHref = `/api/pwa/icon-192.png?v=${version}`;
+    const appleHref = `/api/pwa/apple-touch-icon.png?v=${version}`;
 
-    // Remove static SVG favicon temporarily so browsers prioritize the custom uploaded logo
     const svgIcon = document.querySelector<HTMLLinkElement>('link[rel="icon"][type="image/svg+xml"]');
     if (svgIcon) {
       svgIcon.setAttribute('href', iconHref);
@@ -135,17 +130,22 @@ export function applyClientHeadBranding(
     }
     upsertLink('icon', iconHref, { sizes: '192x192', type: 'image/png' });
     upsertLink('apple-touch-icon', appleHref);
+  } else if (hasCustom) {
+    upsertLink('icon', logoUrl.trim(), { sizes: '192x192' });
+    upsertLink('apple-touch-icon', logoUrl.trim());
   } else {
     upsertLink('icon', '/icon.svg', { type: 'image/svg+xml' });
     upsertLink('icon', '/pwa-192x192.png', { sizes: '192x192', type: 'image/png' });
     upsertLink('apple-touch-icon', '/apple-touch-icon.png');
   }
 
-  // Bust manifest link URL when version changes so browsers re-read updated icon URLs
-  const manifestHref = version
-    ? `/manifest.webmanifest?v=${version}`
-    : '/manifest.webmanifest';
-  upsertLink('manifest', manifestHref);
+  // Only add manifest link when running without VitePWA injection (e.g., dev server); never mutate an existing link
+  if (!document.querySelector('link[rel="manifest"]')) {
+    const manifestLink = document.createElement('link');
+    manifestLink.rel = 'manifest';
+    manifestLink.href = '/manifest.webmanifest';
+    document.head.appendChild(manifestLink);
+  }
 }
 
 export async function syncPwaBrandingToServer(
