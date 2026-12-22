@@ -1,11 +1,14 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import {
+  AlertCircle,
+  AlertTriangle,
   BarChart3,
   CheckCircle2,
   Cloud,
   CloudOff,
   Headset,
+  Info,
   LayoutDashboard,
   LogOut,
   Megaphone,
@@ -46,7 +49,13 @@ import {
 } from './lib/googleSheets';
 import { SheetsSyncConfig } from './components/GoogleSheetsPanel';
 import { BrandLogo } from './components/BrandLogo';
-import { applyClientHeadBranding, syncPwaBrandingToServer } from './lib/pwaBranding';
+import { MobileSplashScreen } from './components/MobileSplashScreen';
+import {
+  applyClientHeadBranding,
+  fetchServerPwaMeta,
+  isServerBrandingApiAvailable,
+  syncPwaBrandingToServer,
+} from './lib/pwaBranding';
 import { authorizedFetch, isNightTimeForAutoDark } from './lib/utils';
 
 function computeSheetsSnapshotHash(data: SheetSyncPayload): string {
@@ -314,12 +323,16 @@ function MainApplication() {
   // Listen for immediate PWA branding sync events (e.g., from PengaturanTab uploads)
   useEffect(() => {
     const onUpdated = (e: Event) => {
-      const meta = (e as CustomEvent<{ version?: number; hasCustomIcons?: boolean }>).detail;
+      const meta = (
+        e as CustomEvent<{ version?: number; hasCustomIcons?: boolean; mode?: 'server' | 'local' }>
+      ).detail;
       if (meta?.version) {
         pwaVersionRef.current = Number(meta.version);
       }
-      if (typeof meta?.hasCustomIcons === 'boolean') {
+      if (meta?.mode === 'server' && typeof meta?.hasCustomIcons === 'boolean') {
         serverHasCustomIconsRef.current = meta.hasCustomIcons;
+      } else if (meta?.mode === 'local') {
+        serverHasCustomIconsRef.current = null;
       }
       applyClientHeadBranding(config.appName, config.logoUrl, pwaVersionRef.current);
     };
@@ -331,16 +344,14 @@ function MainApplication() {
   useEffect(() => {
     let active = true;
     const refreshMeta = () => {
-      fetch(`/api/pwa/meta?t=${Date.now()}`, { cache: 'no-store' })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((json) => {
-          if (!active || !json?.success || !json.meta) return;
-          pwaVersionRef.current = Number(json.meta.version) || undefined;
-          serverHasCustomIconsRef.current = Boolean(json.meta.hasCustomIcons);
-          applyClientHeadBranding(config.appName, config.logoUrl, pwaVersionRef.current);
-          setPwaMetaTick((t) => t + 1);
-        })
-        .catch(() => {});
+      if (isServerBrandingApiAvailable() === false) return;
+      fetchServerPwaMeta().then((res) => {
+        if (!active || !res?.meta) return;
+        pwaVersionRef.current = Number(res.meta.version) || undefined;
+        serverHasCustomIconsRef.current = Boolean(res.meta.hasCustomIcons);
+        applyClientHeadBranding(config.appName, config.logoUrl, pwaVersionRef.current);
+        setPwaMetaTick((t) => t + 1);
+      });
     };
     refreshMeta();
     const onFocus = () => refreshMeta();
@@ -355,6 +366,7 @@ function MainApplication() {
   // Never wipes existing server icons when config.logoUrl is still empty during initial hydration.
   useEffect(() => {
     if (!authReady || !isAuthenticated) return;
+    if (isServerBrandingApiAvailable() === false) return;
     const cleanLogo = config.logoUrl.trim();
     if (!cleanLogo) return;
 
@@ -366,7 +378,7 @@ function MainApplication() {
       try {
         const res = await syncPwaBrandingToServer(config.appName, cleanLogo, sessionToken);
         lastPwaSyncKeyRef.current = key;
-        if (res.meta?.version) {
+        if (res.mode === 'server' && res.meta?.version) {
           pwaVersionRef.current = res.meta.version;
           serverHasCustomIconsRef.current = Boolean(res.meta.hasCustomIcons);
           applyClientHeadBranding(config.appName, cleanLogo, res.meta.version);
@@ -1150,16 +1162,16 @@ function MainApplication() {
 
   const portalBaseUrl = `${window.location.origin}${window.location.pathname}`;
 
-  // Global Toast Overlay
+  // Global Toast Overlay (positioned below mobile header with accurate status icons)
   const toastOverlay = (
-    <div className="fixed top-4 right-4 z-[100] flex flex-col gap-2 max-w-sm pointer-events-none">
+    <div className="fixed top-[calc(4.1rem+env(safe-area-inset-top))] sm:top-4 left-3 right-3 sm:left-auto sm:right-4 z-[100] flex flex-col gap-2 sm:max-w-sm pointer-events-none">
       <AnimatePresence>
         {toasts.map((t) => (
           <motion.div
             key={t.id}
-            initial={{ opacity: 0, x: 40, scale: 0.94 }}
-            animate={{ opacity: 1, x: 0, scale: 1 }}
-            exit={{ opacity: 0, x: 40, scale: 0.94 }}
+            initial={{ opacity: 0, y: -12, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -10, scale: 0.96 }}
             className={`pointer-events-auto px-4 py-3 rounded-2xl shadow-2xl border text-xs font-bold flex items-center gap-2.5 backdrop-blur-md ${
               t.type === 'success'
                 ? 'bg-emerald-600/95 text-white border-emerald-400/40'
@@ -1170,13 +1182,29 @@ function MainApplication() {
                 : 'bg-slate-900/95 text-white border-slate-700'
             }`}
           >
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
-            <span>{t.text}</span>
+            {t.type === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+            ) : t.type === 'error' ? (
+              <AlertCircle className="w-4 h-4 shrink-0" />
+            ) : t.type === 'warning' ? (
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+            ) : (
+              <Info className="w-4 h-4 shrink-0" />
+            )}
+            <span className="min-w-0 leading-snug">{t.text}</span>
           </motion.div>
         ))}
       </AnimatePresence>
     </div>
   );
+
+  const mobileSplash = !portalMode ? (
+    <MobileSplashScreen
+      ready={authReady}
+      appName={config.appName}
+      logoUrl={config.logoUrl}
+    />
+  ) : null;
 
   if (portalMode) {
     return (
@@ -1212,17 +1240,21 @@ function MainApplication() {
 
   if (!authReady) {
     return (
-      <div className="min-h-screen bg-slate-950 flex items-center justify-center text-white">
-        <div className="flex items-center gap-3 text-sm font-bold animate-pulse">
-          <Wifi className="w-5 h-5 text-blue-500" /> Memuat sesi workspace...
+      <>
+        {mobileSplash}
+        <div className="min-h-screen bg-slate-950 flex items-center justify-center text-white">
+          <div className="flex items-center gap-3 text-sm font-bold animate-pulse">
+            <Wifi className="w-5 h-5 text-blue-500" /> Memuat sesi workspace...
+          </div>
         </div>
-      </div>
+      </>
     );
   }
 
   if (!isAuthenticated) {
     return (
       <>
+        {mobileSplash}
         {toastOverlay}
         <OfflineIndicator />
         <PWAInstallPopup appName={config.appName} logoUrl={config.logoUrl} />
@@ -1243,15 +1275,17 @@ function MainApplication() {
   const pendingProofsCount = paymentProofs.filter((p) => p.status === 'Menunggu').length;
 
   return (
-    <div
-      className="min-h-[100dvh] flex flex-col lg:flex-row relative"
-      onTouchStart={handleTouchStart}
-      onTouchEnd={handleTouchEnd}
-    >
-      <InteractiveParticleBackground isDark={isDarkActive} themeKey={config.theme} density="subtle" />
-      {toastOverlay}
-      <OfflineIndicator />
-      <PWAInstallPopup appName={config.appName} logoUrl={config.logoUrl} />
+    <>
+      {mobileSplash}
+      <div
+        className="min-h-[100dvh] flex flex-col lg:flex-row relative"
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
+      >
+        <InteractiveParticleBackground isDark={isDarkActive} themeKey={config.theme} density="subtle" />
+        {toastOverlay}
+        <OfflineIndicator />
+        <PWAInstallPopup appName={config.appName} logoUrl={config.logoUrl} />
 
       {/* Desktop Sidebar */}
       <aside
@@ -1792,7 +1826,8 @@ function MainApplication() {
         onOpenPortalGlobal={() => setPortalMode(true)}
         notify={notify}
       />
-    </div>
+      </div>
+    </>
   );
 }
 

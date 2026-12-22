@@ -58,7 +58,9 @@ import { authorizedFetch, compressImageToDataUrl, formatRupiah } from '../lib/ut
 import { manualClearCacheAndUpdate } from '../lib/autoUpdater';
 import {
   applyClientHeadBranding,
+  downloadGeneratedPwaIcon,
   fetchServerPwaMeta,
+  isServerBrandingApiAvailable,
   syncPwaBrandingToServer,
 } from '../lib/pwaBranding';
 import { convertStaticQrisToDynamic, validateStaticQris } from '../lib/invoicePdf';
@@ -139,27 +141,40 @@ export const PengaturanTab: React.FC<PengaturanTabProps> = ({
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [syncingApkIcon, setSyncingApkIcon] = useState(false);
   const [apkIconState, setApkIconState] = useState<{
+    mode: 'checking' | 'server' | 'local';
     hasCustomIcons: boolean;
     version: number;
     error?: string;
-  }>({ hasCustomIcons: false, version: 0 });
+  }>({ mode: 'checking', hasCustomIcons: false, version: 0 });
   const logoInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     let active = true;
-    fetchServerPwaMeta().then((meta) => {
-      if (!active || !meta) return;
-      setApkIconState({
-        hasCustomIcons: Boolean(meta.hasCustomIcons),
-        version: Number(meta.version) || 0,
-      });
+    fetchServerPwaMeta().then((res) => {
+      if (!active) return;
+      if (res?.meta) {
+        setApkIconState({
+          mode: res.mode,
+          hasCustomIcons: Boolean(res.meta.hasCustomIcons),
+          version: Number(res.meta.version) || 0,
+        });
+      } else if (isServerBrandingApiAvailable() === false) {
+        setApkIconState({
+          mode: 'local',
+          hasCustomIcons: Boolean(config.logoUrl?.trim()),
+          version: 0,
+        });
+      }
     });
     const onUpdated = (e: Event) => {
-      const meta = (e as CustomEvent<{ version?: number; hasCustomIcons?: boolean }>).detail;
-      if (!meta) return;
+      const detail = (
+        e as CustomEvent<{ version?: number; hasCustomIcons?: boolean; mode?: 'server' | 'local' }>
+      ).detail;
+      if (!detail) return;
       setApkIconState({
-        hasCustomIcons: Boolean(meta.hasCustomIcons),
-        version: Number(meta.version) || Date.now(),
+        mode: detail.mode || 'server',
+        hasCustomIcons: Boolean(detail.hasCustomIcons),
+        version: Number(detail.version) || Date.now(),
       });
     };
     window.addEventListener('gunz-pwa-branding-updated', onUpdated);
@@ -373,23 +388,43 @@ export const PengaturanTab: React.FC<PengaturanTabProps> = ({
     setSyncingApkIcon(true);
     try {
       const res = await syncPwaBrandingToServer(name, src, sessionToken);
+      const nextMode = res.mode || 'server';
       if (res.meta) {
         setApkIconState({
+          mode: nextMode,
           hasCustomIcons: Boolean(res.meta.hasCustomIcons),
           version: Number(res.meta.version) || Date.now(),
         });
-        applyClientHeadBranding(name, src, res.meta.version);
+        applyClientHeadBranding(name, src, nextMode === 'server' ? res.meta.version : undefined);
       }
-      notify(
-        'success',
-        'Ikon APK/PWA di server sudah diperbarui! Jika ikon lama masih muncul di HP, hapus lalu Install ulang.'
-      );
+      if (nextMode === 'local') {
+        notify(
+          'success',
+          'Logo aktif untuk tampilan aplikasi, favicon, iOS & splash screen! (Mode hosting statis).'
+        );
+      } else {
+        notify(
+          'success',
+          'Ikon APK/PWA di server sudah diperbarui! Jika ikon lama masih muncul di HP, hapus lalu Install ulang.'
+        );
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Gagal menyinkronkan ikon APK.';
       setApkIconState((prev) => ({ ...prev, error: msg }));
       notify('error', msg);
     } finally {
       setSyncingApkIcon(false);
+    }
+  };
+
+  const handleDownloadIconAsset = async (kind: '192' | '512' | 'apple') => {
+    const src = logoUrl.trim();
+    if (!src) return;
+    try {
+      await downloadGeneratedPwaIcon(src, kind);
+      notify('success', `Ikon PNG ${kind === 'apple' ? '180px (iOS)' : `${kind}px`} berhasil diunduh.`);
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal membuat file ikon PNG.');
     }
   };
 
@@ -407,24 +442,37 @@ export const PengaturanTab: React.FC<PengaturanTabProps> = ({
       onUpdateConfig({ logoUrl: compressedDataUrl });
       const approxKb = Math.max(1, Math.round((compressedDataUrl.length * 0.75) / 1024));
 
-      // Push crisp 512/192/maskable/apple-touch PNG icons straight to server manifest immediately
+      // Push crisp 512/192/maskable/apple-touch PNG icons straight to server manifest (or local fallback on 405)
       try {
         const res = await syncPwaBrandingToServer(
           appName.trim() || config.appName,
           originalDataUrl || compressedDataUrl,
           sessionToken
         );
+        const nextMode = res.mode || 'server';
         if (res.meta) {
           setApkIconState({
+            mode: nextMode,
             hasCustomIcons: Boolean(res.meta.hasCustomIcons),
             version: Number(res.meta.version) || Date.now(),
           });
-          applyClientHeadBranding(appName.trim() || config.appName, compressedDataUrl, res.meta.version);
+          applyClientHeadBranding(
+            appName.trim() || config.appName,
+            compressedDataUrl,
+            nextMode === 'server' ? res.meta.version : undefined
+          );
         }
-        notify(
-          'success',
-          `Logo & ikon APK diperbarui (${approxKb} KB)! Hapus ikon lama di layar HP lalu Install ulang agar langsung berubah.`
-        );
+        if (nextMode === 'local') {
+          notify(
+            'success',
+            `Logo berhasil diperbarui (${approxKb} KB) & aktif di aplikasi, favicon, dan splash screen!`
+          );
+        } else {
+          notify(
+            'success',
+            `Logo & ikon APK diperbarui (${approxKb} KB)! Hapus ikon lama di layar HP lalu Install ulang agar langsung berubah.`
+          );
+        }
       } catch (syncErr) {
         const syncMsg = syncErr instanceof Error ? syncErr.message : 'Sinkronisasi ikon APK gagal.';
         setApkIconState((prev) => ({ ...prev, error: syncMsg }));
@@ -449,6 +497,7 @@ export const PengaturanTab: React.FC<PengaturanTabProps> = ({
       );
       if (res.meta) {
         setApkIconState({
+          mode: res.mode || 'local',
           hasCustomIcons: false,
           version: Number(res.meta.version) || Date.now(),
         });
@@ -944,53 +993,100 @@ export const PengaturanTab: React.FC<PengaturanTabProps> = ({
               </div>
             </div>
 
-            {/* Live Server APK Icon Preview & Status */}
-            <div className="mt-2 p-2.5 rounded-xl border theme-border bg-slate-50/80 dark:bg-slate-900/50 flex items-center gap-3">
-              <img
-                src={
-                  apkIconState.version
-                    ? `/api/pwa/icon-192.png?v=${apkIconState.version}`
-                    : '/api/pwa/icon-192.png'
-                }
-                alt="Ikon APK aktif di server"
-                className="w-10 h-10 rounded-xl border theme-border bg-white object-contain p-0.5 shrink-0"
-              />
-              <div className="flex-1 min-w-0">
-                <p
-                  className={`text-[11px] font-bold flex items-center gap-1 ${
-                    apkIconState.error
-                      ? 'text-rose-500'
-                      : apkIconState.hasCustomIcons
-                      ? 'text-emerald-600 dark:text-emerald-400'
-                      : 'text-amber-600 dark:text-amber-400'
-                  }`}
-                >
-                  {apkIconState.error ? (
-                    <>Gagal sinkron ke APK</>
-                  ) : apkIconState.hasCustomIcons ? (
-                    <>
-                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> Ikon APK Aktif (Custom)
-                    </>
-                  ) : (
-                    <>Masih Menggunakan Ikon Default</>
-                  )}
-                </p>
-                <p className="text-[10px] theme-text-muted leading-tight mt-0.5">
-                  {apkIconState.error
-                    ? apkIconState.error
-                    : 'Android/Samsung menyimpan ikon di APK lama. Hapus aplikasi lama di layar HP lalu Install App lagi agar ikon berganti.'}
-                </p>
+            {/* Live Server / Local APK Icon Preview & Status */}
+            <div className="mt-2 p-2.5 rounded-xl border theme-border bg-slate-50/80 dark:bg-slate-900/50 space-y-2">
+              <div className="flex items-center gap-3">
+                <BrandLogo
+                  logoUrl={
+                    apkIconState.mode === 'server' && apkIconState.version
+                      ? `/api/pwa/icon-192.png?v=${apkIconState.version}`
+                      : logoUrl || '/pwa-192x192.png'
+                  }
+                  alt="Ikon APK aktif"
+                  className="w-10 h-10 rounded-xl"
+                  imgClassName="border theme-border bg-white object-contain p-0.5 shrink-0"
+                  fallback={
+                    <img
+                      src="/pwa-192x192.png"
+                      alt="Ikon default"
+                      className="w-10 h-10 rounded-xl border theme-border bg-white object-contain p-0.5 shrink-0"
+                    />
+                  }
+                />
+                <div className="flex-1 min-w-0">
+                  <p
+                    className={`text-[11px] font-bold flex items-center gap-1 ${
+                      apkIconState.error
+                        ? 'text-rose-500'
+                        : apkIconState.mode === 'server' && apkIconState.hasCustomIcons
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : apkIconState.mode === 'local' && logoUrl
+                        ? 'text-blue-600 dark:text-blue-400'
+                        : 'text-amber-600 dark:text-amber-400'
+                    }`}
+                  >
+                    {apkIconState.error ? (
+                      <>Gagal sinkron ke APK</>
+                    ) : apkIconState.mode === 'server' && apkIconState.hasCustomIcons ? (
+                      <>
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> Ikon APK Aktif (Custom)
+                      </>
+                    ) : apkIconState.mode === 'local' && logoUrl ? (
+                      <>
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> Aktif di App, Favicon &amp; Splash
+                      </>
+                    ) : (
+                      <>Masih Menggunakan Ikon Default</>
+                    )}
+                  </p>
+                  <p className="text-[10px] theme-text-muted leading-tight mt-0.5">
+                    {apkIconState.error
+                      ? apkIconState.error
+                      : apkIconState.mode === 'local'
+                      ? 'Hosting statis tidak menerima upload ikon server langsung. Logo sudah dipakai di tampilan, tab, iOS & splash screen.'
+                      : 'Android/Samsung menyimpan ikon di APK lama. Hapus aplikasi lama di layar HP lalu Install App lagi agar ikon berganti.'}
+                  </p>
+                </div>
+                {logoUrl && (
+                  <button
+                    type="button"
+                    disabled={syncingApkIcon || uploadingLogo}
+                    onClick={() => handleSyncApkIconNow()}
+                    className="px-2.5 py-1.5 rounded-lg border theme-border bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-[10px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer disabled:opacity-60"
+                  >
+                    <RefreshCw className={`w-3 h-3 ${syncingApkIcon ? 'animate-spin' : ''}`} />
+                    Sync
+                  </button>
+                )}
               </div>
-              {logoUrl && (
-                <button
-                  type="button"
-                  disabled={syncingApkIcon || uploadingLogo}
-                  onClick={() => handleSyncApkIconNow()}
-                  className="px-2.5 py-1.5 rounded-lg border theme-border bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-[10px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer disabled:opacity-60"
-                >
-                  <RefreshCw className={`w-3 h-3 ${syncingApkIcon ? 'animate-spin' : ''}`} />
-                  Sync
-                </button>
+
+              {apkIconState.mode === 'local' && logoUrl && (
+                <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t theme-border">
+                  <span className="text-[10px] theme-text-muted font-semibold mr-1">
+                    Unduh paket PNG:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadIconAsset('192')}
+                    className="px-2 py-1 rounded-md border theme-border bg-white dark:bg-slate-800 text-[10px] font-bold inline-flex items-center gap-1 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
+                  >
+                    <Download className="w-3 h-3" /> 192px
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadIconAsset('512')}
+                    className="px-2 py-1 rounded-md border theme-border bg-white dark:bg-slate-800 text-[10px] font-bold inline-flex items-center gap-1 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
+                  >
+                    <Download className="w-3 h-3" /> 512px
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadIconAsset('apple')}
+                    className="px-2 py-1 rounded-md border theme-border bg-white dark:bg-slate-800 text-[10px] font-bold inline-flex items-center gap-1 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
+                  >
+                    <Download className="w-3 h-3" /> iOS 180px
+                  </button>
+                </div>
               )}
             </div>
           </div>
