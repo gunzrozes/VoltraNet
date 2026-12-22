@@ -67,7 +67,7 @@ ATURAN CAKUPAN KETAT (WAJIB DIPATUHI):
 
 Konteks Data Live Aplikasi Saat Ini:
 - Total Pelanggan: ${context.totalClients ?? 0} | Pelanggan Nunggak: ${context.unpaidClients ?? 0} | Tiket Terbuka: ${context.openTickets ?? 0}
-- Router MikroTik: ${context.routerConnected ? 'Terhubung' : 'Mode Lokal / Standby'} (${context.routerSource || 'standby'}) | CPU: ${context.cpuLoad ?? 0}% | RAM: ${context.ramUsage ?? 0}% | Download WAN: ${context.rxMbps ?? '0'} Mbps | Upload WAN: ${context.txMbps ?? '0'} Mbps
+- Router MikroTik: ${context.routerConnected ? 'Terhubung' : 'Offline / Belum Terhubung'} (${context.routerSource || 'standby'}) | CPU: ${context.cpuLoad ?? 0}% | RAM: ${context.ramUsage ?? 0}% | Download WAN: ${context.rxMbps ?? '0'} Mbps | Upload WAN: ${context.txMbps ?? '0'} Mbps
 - Ringkasan Pelanggan: ${JSON.stringify((context.clientsSummary || []).slice(0, 30))}
 - Tiket Gangguan Terkini: ${JSON.stringify((context.ticketsSummary || []).slice(0, 15))}`;
 

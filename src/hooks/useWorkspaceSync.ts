@@ -68,7 +68,7 @@ export function useWorkspaceSync(
     } catch {
       // ignore
     }
-    return SEED_CLIENTS;
+    return [];
   });
 
   const [tickets, setTickets] = useState<TicketRecord[]>(() => {
@@ -78,7 +78,7 @@ export function useWorkspaceSync(
     } catch {
       // ignore
     }
-    return SEED_TICKETS;
+    return [];
   });
 
   const [expenses, setExpenses] = useState<ExpenseRecord[]>(() => {
@@ -98,7 +98,7 @@ export function useWorkspaceSync(
     } catch {
       // ignore
     }
-    return SEED_ODPS;
+    return [];
   });
 
   const [gisClients, setGisClients] = useState<GisClientMarker[]>(() => {
@@ -108,13 +108,18 @@ export function useWorkspaceSync(
     } catch {
       // ignore
     }
-    return SEED_GIS_CLIENTS;
+    return [];
   });
 
   const [backups, setBackups] = useState<CloudBackupRecord[]>([]);
 
   const configDebounceRef = useRef<number | null>(null);
+  const clientsRef = useRef<ClientRecord[]>(clients);
   const seededUidRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    clientsRef.current = clients;
+  }, [clients]);
 
   // Persist local mirror automatically for instant offline resilience
   useEffect(() => {
@@ -247,11 +252,13 @@ export function useWorkspaceSync(
                 usedGb: Number(x.usedGb) || 0,
                 maxUpload: String(x.maxUpload || '10M'),
                 maxDownload: String(x.maxDownload || '20M'),
-                isOnline: x.isOnline ?? true,
+                isOnline: Boolean(x.isOnline),
                 isIsolated: Boolean(x.isIsolated),
               };
             });
             setClients(items);
+          } else {
+            setClients([]);
           }
         },
         (error) => handleFirestoreError(error, OperationType.LIST, `workspaces/${uid}/clients`)
@@ -451,11 +458,44 @@ export function useWorkspaceSync(
             });
             setSyncState('saved');
             setLastSyncedAt(new Date().toLocaleTimeString('id-ID'));
+
+            // Keep public portal_invoices synced with latest appName, bank, wallet & QRIS
+            if (clientsRef.current.length > 0) {
+              const bankSummary = next.payment.bankName
+                ? `${next.payment.bankName} - ${next.payment.bankAcc} (A/N ${next.payment.bankAn})`
+                : 'Hubungi Admin';
+              const walletSummary = next.payment.walletName
+                ? `${next.payment.walletName} - ${next.payment.walletNum}`
+                : 'Hubungi Admin';
+              Promise.all(
+                clientsRef.current.slice(0, 120).map((c) =>
+                  setDoc(doc(db, 'portal_invoices', c.id), {
+                    clientId: c.id,
+                    ownerId: uid,
+                    name: c.name.slice(0, 120),
+                    package: c.package.slice(0, 120),
+                    price: Number(c.price) || 0,
+                    period: String(c.period || new Date().getFullYear()),
+                    dueDay: getJatuhTempoStr(c.tglPasang),
+                    tipeAkun: c.tipeAkun,
+                    months: c.months,
+                    appName: next.appName.slice(0, 80),
+                    bankSummary: bankSummary.slice(0, 200),
+                    walletSummary: walletSummary.slice(0, 200),
+                    walletNum: String(next.payment.walletNum || '').slice(0, 40),
+                    merchantName: String(next.payment.bankAn || next.appName || '').slice(0, 120),
+                    merchantCity: String(next.payment.merchantCity || '').slice(0, 80),
+                    staticQris: String(next.payment.staticQris || '').trim().slice(0, 1500),
+                    updatedAt: serverTimestamp(),
+                  }).catch(() => {})
+                )
+              ).catch(() => {});
+            }
           } catch (err) {
             setSyncState('error');
             handleFirestoreError(err, OperationType.WRITE, path);
           }
-        }, 1000);
+        }, 500);
 
         return next;
       });

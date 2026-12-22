@@ -186,53 +186,30 @@ function sanitizeCliParam(val: string): string {
   return String(val || '').replace(/["\r\n;$`\\]/g, '').trim().slice(0, 120);
 }
 
-// Deterministic dynamic telemetry generator for standby mode (when no physical router is attached yet)
-function buildStandbyTelemetry(
+// Honest offline telemetry returned when no physical MikroTik router or Push Agent is connected
+function buildOfflineTelemetry(
   clients: Array<{ id: string; name: string; ip: string; tipeAkun: string; maxUpload?: string; maxDownload?: string; isIsolated?: boolean; usedGb?: number }> = []
 ): MikroTikTelemetry {
-  const t = Date.now() / 1000;
-  const rxMbps = 38 + Math.sin(t * 0.7) * 14 + Math.cos(t * 1.9) * 6;
-  const txMbps = 14 + Math.cos(t * 0.5) * 5 + Math.sin(t * 1.3) * 3;
-  const cpu = Math.round(18 + Math.abs(Math.sin(t * 0.4)) * 16);
-  const mem = Math.round(41 + Math.sin(t * 0.1) * 4);
-
-  const onlineUsers = clients.map((c, idx) => {
-    const isOnline = !c.isIsolated && (idx % 5 !== 4);
-    const baseBytes = Math.round((c.usedGb || (12 + idx * 8.4)) * 1024 * 1024 * 1024);
-    return {
-      name: c.id || c.name,
-      ip: c.ip,
-      tipe: (c.tipeAkun as 'Static' | 'PPPoE' | 'Hotspot') || 'Static',
-      status: isOnline ? ('ONLINE' as const) : ('OFFLINE' as const),
-      uptime: isOnline ? `${Math.floor(idx + 2)}d ${String((idx * 3) % 24).padStart(2, '0')}:18:42` : 'Inactive',
-      bytesRx: Math.round(baseBytes * 0.82),
-      bytesTx: Math.round(baseBytes * 0.18),
-    };
-  });
-
-  const simpleQueues = clients.map((c) => ({
-    name: `Queue-${c.id || c.name}`,
-    target: c.ip.includes('.') ? `${c.ip}/32` : c.ip,
-    maxUpload: c.isIsolated ? '128k' : c.maxUpload || '10M',
-    maxDownload: c.isIsolated ? '128k' : c.maxDownload || '20M',
-    parent: 'Parent-Main-WAN',
-    queueType: 'pcq-download-default/pcq-upload-default',
-    bytesRx: Math.round((c.usedGb || 15) * 0.82 * 1024 * 1024 * 1024),
-    bytesTx: Math.round((c.usedGb || 15) * 0.18 * 1024 * 1024 * 1024),
-    disabled: Boolean(c.isIsolated),
+  const onlineUsers = clients.map((c) => ({
+    name: c.id || c.name,
+    ip: c.ip,
+    tipe: (c.tipeAkun as 'Static' | 'PPPoE' | 'Hotspot') || 'Static',
+    status: 'OFFLINE' as const,
+    uptime: 'Offline',
+    bytesRx: 0,
+    bytesTx: 0,
   }));
 
-  const gb = 1024 * 1024 * 1024;
   return {
-    cpu,
-    mem,
-    uptime: '14d 06:42:19',
-    boardName: 'RB4011iGS+ (Sync Ready)',
-    version: '7.16.1 (stable)',
-    rx: Math.max(1_000_000, Math.round(rxMbps * 1_000_000)),
-    tx: Math.max(500_000, Math.round(txMbps * 1_000_000)),
+    cpu: 0,
+    mem: 0,
+    uptime: '-',
+    boardName: 'Belum Terhubung',
+    version: '-',
+    rx: 0,
+    tx: 0,
     onlineUsers,
-    simpleQueues,
+    simpleQueues: [],
     queueTypes: [
       'default',
       'default-small',
@@ -242,14 +219,14 @@ function buildStandbyTelemetry(
       'hotspot-default',
     ],
     sosmedTraffic: {
-      youtube: Math.round(48.4 * gb),
-      tiktok: Math.round(32.1 * gb),
-      facebook: Math.round(14.7 * gb),
-      instagram: Math.round(19.3 * gb),
-      games: Math.round(24.6 * gb),
+      youtube: 0,
+      tiktok: 0,
+      facebook: 0,
+      instagram: 0,
+      games: 0,
     },
     lastUpdate: Date.now(),
-    isConnected: true,
+    isConnected: false,
     source: 'standby',
   };
 }
@@ -526,20 +503,18 @@ async function startServer() {
         res.json({ success: true, telemetry: live });
         return;
       } catch (err) {
-        // Return standby telemetry with connectionError note so UI can display clear status
-        const standby = buildStandbyTelemetry(clients);
-        standby.isConnected = false;
+        const offline = buildOfflineTelemetry(clients);
         res.json({
           success: true,
-          telemetry: standby,
+          telemetry: offline,
           connectionWarning: err instanceof Error ? err.message : 'Gagal terhubung ke router MikroTik.',
         });
         return;
       }
     }
 
-    // 3. Standby / Live Simulation Engine
-    res.json({ success: true, telemetry: buildStandbyTelemetry(clients) });
+    // 3. Router not connected — return honest zeroed offline telemetry (no dummy data)
+    res.json({ success: true, telemetry: buildOfflineTelemetry(clients) });
   });
 
   app.post('/api/mikrotik/test', requireAuth, async (req, res) => {

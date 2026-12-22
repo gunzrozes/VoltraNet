@@ -125,25 +125,25 @@ const TAB_ORDER: Array<{ id: TabId; label: string; shortLabel: string; icon: Rea
 ];
 
 const INITIAL_TELEMETRY: MikroTikTelemetry = {
-  cpu: 22,
-  mem: 41,
-  uptime: '14d 06:42:19',
-  boardName: 'RB4011iGS+ (Sync Ready)',
-  version: '7.16.1 (stable)',
-  rx: 38_500_000,
-  tx: 14_200_000,
+  cpu: 0,
+  mem: 0,
+  uptime: '-',
+  boardName: 'Belum Terhubung',
+  version: '-',
+  rx: 0,
+  tx: 0,
   onlineUsers: [],
   simpleQueues: [],
   queueTypes: ['default', 'pcq-upload-default', 'pcq-download-default'],
   sosmedTraffic: {
-    youtube: 48 * 1024 * 1024 * 1024,
-    tiktok: 32 * 1024 * 1024 * 1024,
-    facebook: 14 * 1024 * 1024 * 1024,
-    instagram: 19 * 1024 * 1024 * 1024,
-    games: 24 * 1024 * 1024 * 1024,
+    youtube: 0,
+    tiktok: 0,
+    facebook: 0,
+    instagram: 0,
+    games: 0,
   },
   lastUpdate: Date.now(),
-  isConnected: true,
+  isConnected: false,
   source: 'standby',
 };
 
@@ -265,13 +265,16 @@ function MainApplication() {
     setManualDarkOverride((prev) => (prev !== null ? !prev : !isDarkActive));
   };
 
-  // Telemetry & Traffic History Polling
+  // Telemetry & Traffic History Polling (starts flat at 0 Mbps until MikroTik connects)
   const [telemetry, setTelemetry] = useState<MikroTikTelemetry>(INITIAL_TELEMETRY);
-  const [trafficHistory, setTrafficHistory] = useState<Array<{ label: string; rx: number; tx: number }>>(() => [
-    { label: '00:00', rx: 32, tx: 11 },
-    { label: '00:05', rx: 36, tx: 13 },
-    { label: '00:10', rx: 38.5, tx: 14.2 },
-  ]);
+  const [trafficHistory, setTrafficHistory] = useState<Array<{ label: string; rx: number; tx: number }>>(() => {
+    const nowLabel = new Date().toLocaleTimeString('id-ID', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+    return [{ label: nowLabel, rx: 0, tx: 0 }];
+  });
 
   const refreshTelemetry = useCallback(async () => {
     if (!isAuthenticated) return;
@@ -302,19 +305,31 @@ function MainApplication() {
           minute: '2-digit',
           second: '2-digit',
         });
-        const rxMbps = Number((nextTel.rx / 1_000_000).toFixed(2));
-        const txMbps = Number((nextTel.tx / 1_000_000).toFixed(2));
-        setTrafficHistory((prev) => [...prev.slice(-19), { label: nowLabel, rx: rxMbps, tx: txMbps }]);
+        const rxMbps = nextTel.isConnected ? Number((nextTel.rx / 1_000_000).toFixed(2)) : 0;
+        const txMbps = nextTel.isConnected ? Number((nextTel.tx / 1_000_000).toFixed(2)) : 0;
+        setTrafficHistory((prev) => [...prev.slice(-23), { label: nowLabel, rx: rxMbps, tx: txMbps }]);
       }
     } catch {
-      // keep existing telemetry smoothly
+      setTelemetry((prev) => ({
+        ...prev,
+        cpu: 0,
+        mem: 0,
+        rx: 0,
+        tx: 0,
+        uptime: '-',
+        isConnected: false,
+        source: 'standby',
+      }));
     }
   }, [isAuthenticated, sessionToken, config.mikrotik, clients]);
 
   useEffect(() => {
     if (!isAuthenticated) return;
     refreshTelemetry();
-    const timer = window.setInterval(refreshTelemetry, 5000);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'hidden') return;
+      refreshTelemetry();
+    }, 6000);
     return () => window.clearInterval(timer);
   }, [isAuthenticated, refreshTelemetry]);
 
@@ -787,7 +802,7 @@ function MainApplication() {
         sheetsBusyRef.current = false;
         setSheetsSyncing(false);
       }
-    }, 2000);
+    }, 1200);
 
     return () => {
       if (sheetsTimerRef.current) {
@@ -865,7 +880,7 @@ function MainApplication() {
     // Pull immediately when connected/enabled so edits made in Sheets while away appear right away
     void runAutoPull();
 
-    const interval = window.setInterval(runAutoPull, 8_000);
+    const interval = window.setInterval(runAutoPull, 6_000);
     const onFocusOrVisible = () => {
       if (document.visibilityState === 'visible') {
         void runAutoPull();
@@ -1302,6 +1317,7 @@ function MainApplication() {
                   onDeleteOdp={deleteOdp}
                   onSaveGisClient={saveGisClient}
                   onDeleteGisClient={deleteGisClient}
+                  onNavigateTab={switchTab}
                   notify={notify}
                 />
               )}
