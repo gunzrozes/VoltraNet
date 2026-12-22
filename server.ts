@@ -275,6 +275,50 @@ async function startServer() {
     res.json({ ok: true, timestamp: Date.now() });
   });
 
+  // --- APP VERSION CHECK (used by installed PWA/APK auto-updater & auto clear cache) ---
+  const serverBootBuildId = String(Date.now());
+  const readAppBuildInfo = () => {
+    try {
+      const distVersionPath = path.resolve(process.cwd(), 'dist', 'version.json');
+      if (process.env.NODE_ENV === 'production' && fs.existsSync(distVersionPath)) {
+        const parsed = JSON.parse(fs.readFileSync(distVersionPath, 'utf8')) as {
+          buildId?: string;
+          builtAt?: string;
+        };
+        if (parsed.buildId) {
+          return {
+            buildId: String(parsed.buildId),
+            builtAt: String(parsed.builtAt || new Date().toISOString()),
+          };
+        }
+      }
+    } catch {
+      // fallback to server boot id
+    }
+    return {
+      buildId: process.env.NODE_ENV === 'production' ? serverBootBuildId : 'dev',
+      builtAt: new Date().toISOString(),
+    };
+  };
+
+  app.get('/api/app/version', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    const info = readAppBuildInfo();
+    const branding = readPwaBrandingMeta();
+    res.json({
+      buildId: info.buildId,
+      builtAt: info.builtAt,
+      brandingVersion: branding.version,
+    });
+  });
+
+  app.get('/version.json', (_req, res) => {
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    const info = readAppBuildInfo();
+    res.json(info);
+  });
+
   // --- DYNAMIC PWA MANIFEST & ICONS (mirrors uploaded app logo for APK / Home Screen) ---
   app.get('/api/pwa/meta', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -1105,8 +1149,26 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
+    app.use(
+      express.static(distDir, {
+        setHeaders: (res, filePath) => {
+          const base = path.basename(filePath);
+          if (
+            base === 'index.html' ||
+            base === 'sw.js' ||
+            base === 'registerSW.js' ||
+            base === 'version.json' ||
+            base === 'manifest.webmanifest'
+          ) {
+            res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+          } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          }
+        },
+      })
+    );
     app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache, must-revalidate');
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }

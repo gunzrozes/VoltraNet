@@ -5,13 +5,19 @@ import path from 'path';
 import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
-export default defineConfig(() => {
+export default defineConfig(({command}) => {
   const basePath = process.env.VITE_BASE_PATH || '/';
   const normalizedBase = basePath.endsWith('/') ? basePath : `${basePath}/`;
   const assetUrl = (file: string) => `${normalizedBase}${file.replace(/^\/+/, '')}`;
+  const buildId = command === 'build' ? String(Date.now()) : 'dev';
+  const builtAt = new Date().toISOString();
 
   return {
     base: normalizedBase,
+    define: {
+      __APP_BUILD_ID__: JSON.stringify(buildId),
+      __APP_BUILT_AT__: JSON.stringify(builtAt),
+    },
     plugins: [
       react(),
       tailwindcss(),
@@ -52,14 +58,19 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          skipWaiting: true,
+          clientsClaim: true,
+          cleanupOutdatedCaches: true,
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,svg,woff,woff2}'],
-          globIgnores: ['**/assets/aistudio/**', 'pwa-*.png', 'apple-touch-icon.png'],
+          globIgnores: ['**/assets/aistudio/**', 'pwa-*.png', 'apple-touch-icon.png', 'version.json'],
           navigateFallback: assetUrl('index.html'),
-          navigateFallbackDenylist: [/^\/api\//, /\/api\//, /manifest\.webmanifest/],
+          navigateFallbackDenylist: [/^\/api\//, /\/api\//, /manifest\.webmanifest/, /version\.json/],
           runtimeCaching: [
             {
-              urlPattern: ({url}) => url.pathname.startsWith('/api/'),
+              urlPattern: ({url}) =>
+                url.pathname.startsWith('/api/') ||
+                url.pathname.endsWith('/version.json'),
               handler: 'NetworkOnly',
             },
             {
@@ -116,6 +127,25 @@ export default defineConfig(() => {
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
+        },
+      },
+      // Emit version.json into dist/ so installed PWAs/APKs can detect new builds and auto clear cache
+      {
+        name: 'emit-version-manifest',
+        apply: 'build',
+        closeBundle(error?: Error): void {
+          if (error) {
+            return;
+          }
+          const distDir = path.resolve(__dirname, 'dist');
+          if (!fs.existsSync(distDir)) {
+            return;
+          }
+          fs.writeFileSync(
+            path.join(distDir, 'version.json'),
+            JSON.stringify({buildId, builtAt}, null, 2),
+            'utf8'
+          );
         },
       },
     ],
