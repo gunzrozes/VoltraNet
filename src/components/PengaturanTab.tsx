@@ -46,6 +46,7 @@ import {
   ThemeName,
   TicketRecord,
 } from '../types/billing';
+import { BrandLogo } from './BrandLogo';
 import {
   clearBiometricPasskey,
   db,
@@ -134,6 +135,10 @@ export const PengaturanTab: React.FC<PengaturanTabProps> = ({
   useEffect(() => {
     setLogoUrl(config.logoUrl);
   }, [config.logoUrl]);
+
+  useEffect(() => {
+    setAppName(config.appName);
+  }, [config.appName]);
 
   const [bankName, setBankName] = useState(config.payment.bankName);
   const [bankAcc, setBankAcc] = useState(config.payment.bankAcc);
@@ -315,10 +320,11 @@ export const PengaturanTab: React.FC<PengaturanTabProps> = ({
     if (!file) return;
     setUploadingLogo(true);
     try {
-      const dataUrl = await compressImageToDataUrl(file, 256);
+      const dataUrl = await compressImageToDataUrl(file, 256, 140000);
       setLogoUrl(dataUrl);
       onUpdateConfig({ logoUrl: dataUrl });
-      notify('success', 'Logo berhasil diunggah & langsung disimpan!');
+      const approxKb = Math.max(1, Math.round((dataUrl.length * 0.75) / 1024));
+      notify('success', `Logo berhasil diganti & langsung disinkronkan (${approxKb} KB)!`);
     } catch (err) {
       notify('error', err instanceof Error ? err.message : 'Gagal mengunggah file logo.');
     } finally {
@@ -766,17 +772,17 @@ export const PengaturanTab: React.FC<PengaturanTabProps> = ({
               className="hidden"
             />
             <div className="flex items-center gap-3 p-2.5 rounded-xl border border-dashed theme-border bg-slate-100/70 dark:bg-slate-900/60">
-              {logoUrl ? (
-                <img
-                  src={logoUrl}
-                  alt="Preview Logo"
-                  className="w-12 h-12 rounded-xl object-cover border theme-border bg-white dark:bg-slate-950 shrink-0"
-                />
-              ) : (
-                <div className="w-12 h-12 rounded-xl bg-blue-600/10 text-blue-500 border border-blue-500/20 flex items-center justify-center shrink-0">
-                  <Wifi className="w-5 h-5" />
-                </div>
-              )}
+              <BrandLogo
+                logoUrl={logoUrl}
+                alt="Preview Logo"
+                className="w-12 h-12 rounded-xl"
+                imgClassName="p-0.5 object-contain border theme-border bg-white dark:bg-slate-950"
+                fallback={
+                  <div className="w-12 h-12 rounded-xl bg-blue-600/10 text-blue-500 border border-blue-500/20 flex items-center justify-center shrink-0">
+                    <Wifi className="w-5 h-5" />
+                  </div>
+                }
+              />
               <div className="flex-1 min-w-0 space-y-1.5">
                 <div className="flex flex-wrap gap-1.5">
                   <button

@@ -42,6 +42,7 @@ import {
   getUnpaidMonthsUntilNow,
 } from '../lib/utils';
 import { InvoiceModal } from './InvoiceModal';
+import { BrandLogo } from './BrandLogo';
 import {
   buildDynamicQrisPayload,
   downloadClientInvoicePdf,
@@ -505,18 +506,17 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
             }}
             className="flex items-center gap-2.5 whitespace-nowrap shrink-0 cursor-pointer"
           >
-            {config.logoUrl ? (
-              <img
-                src={config.logoUrl}
-                referrerPolicy="no-referrer"
-                alt={brandName}
-                className="w-8 h-8 md:w-9 md:h-9 rounded-xl object-cover border border-slate-200 shadow-sm"
-              />
-            ) : (
-              <div className="w-8 h-8 md:w-9 md:h-9 rounded-xl bg-gradient-to-br from-blue-600 via-indigo-600 to-cyan-500 text-white flex items-center justify-center shadow-md shadow-blue-500/25">
-                <Wifi className="w-4 h-4 md:w-5 md:h-5" />
-              </div>
-            )}
+            <BrandLogo
+              logoUrl={config.logoUrl}
+              alt={brandName}
+              className="w-8 h-8 md:w-9 md:h-9 rounded-xl"
+              imgClassName="p-0.5 object-contain bg-white border border-slate-200 shadow-sm"
+              fallback={
+                <div className="w-8 h-8 md:w-9 md:h-9 rounded-xl bg-gradient-to-br from-blue-600 via-indigo-600 to-cyan-500 text-white flex items-center justify-center shadow-md shadow-blue-500/25">
+                  <Wifi className="w-4 h-4 md:w-5 md:h-5" />
+                </div>
+              }
+            />
             <span className="font-display text-base md:text-lg font-extrabold tracking-tight text-slate-900">
               {brandName}
             </span>

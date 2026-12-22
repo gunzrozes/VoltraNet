@@ -45,6 +45,7 @@ import {
   verifyAndEnsureTabs,
 } from './lib/googleSheets';
 import { SheetsSyncConfig } from './components/GoogleSheetsPanel';
+import { BrandLogo } from './components/BrandLogo';
 import { authorizedFetch, isNightTimeForAutoDark } from './lib/utils';
 
 function computeSheetsSnapshotHash(data: SheetSyncPayload): string {
@@ -1128,18 +1129,14 @@ function MainApplication() {
       >
         <div className="p-4 border-b theme-border flex items-center justify-between gap-2">
           <div className="flex items-center gap-3 min-w-0">
-            {config.logoUrl ? (
-              <img
-                src={config.logoUrl}
-                referrerPolicy="no-referrer"
-                alt={config.appName}
-                className="w-10 h-10 rounded-xl object-cover shrink-0 border theme-border"
-              />
-            ) : (
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white flex items-center justify-center shrink-0 shadow">
-                <Wifi className="w-5 h-5" />
-              </div>
-            )}
+            <BrandLogo
+              logoUrl={config.logoUrl}
+              alt={config.appName}
+              className="w-10 h-10 rounded-xl"
+              imgClassName="p-0.5 object-contain bg-white dark:bg-slate-900 border theme-border"
+              fallbackClassName="bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow"
+              iconClassName="w-5 h-5"
+            />
             {!sidebarCollapsed && (
               <div className="min-w-0">
                 <h1 className="font-black text-sm truncate">{config.appName}</h1>
@@ -1247,11 +1244,16 @@ function MainApplication() {
               className="relative w-72 max-w-[85vw] h-[100dvh] theme-card border-r theme-border p-4 pt-[max(1rem,env(safe-area-inset-top))] flex flex-col z-10"
             >
               <div className="flex items-center justify-between pb-4 border-b theme-border">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center">
-                    <Wifi className="w-4 h-4" />
-                  </div>
-                  <span className="font-black text-sm">{config.appName}</span>
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <BrandLogo
+                    logoUrl={config.logoUrl}
+                    alt={config.appName}
+                    className="w-9 h-9 rounded-xl"
+                    imgClassName="p-0.5 object-contain bg-white dark:bg-slate-900 border theme-border"
+                    fallbackClassName="bg-blue-600 text-white"
+                    iconClassName="w-4 h-4"
+                  />
+                  <span className="font-black text-sm truncate">{config.appName}</span>
                 </div>
                 <button
                   type="button"

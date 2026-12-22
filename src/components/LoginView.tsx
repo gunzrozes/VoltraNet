@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import { InteractiveParticleBackground } from './InteractiveParticleBackground';
+import { BrandLogo } from './BrandLogo';
 import {
   ArrowRight,
   Eye,
@@ -176,18 +177,17 @@ export const LoginView: React.FC<LoginViewProps> = ({
         >
           <div className="relative inline-block group mb-4">
             <div className="absolute -inset-1.5 bg-gradient-to-r from-blue-500 to-indigo-500 rounded-3xl blur opacity-35 group-hover:opacity-75 transition duration-500" />
-            {logoUrl ? (
-              <img
-                src={logoUrl}
-                referrerPolicy="no-referrer"
-                alt={appName}
-                className="relative w-20 h-20 mx-auto rounded-2xl object-cover shadow-2xl border border-white/20 transition-transform duration-300 group-hover:scale-105"
-              />
-            ) : (
-              <div className="relative w-20 h-20 mx-auto rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-700 flex items-center justify-center shadow-2xl border border-white/20 transition-transform duration-300 group-hover:scale-105">
-                <Wifi className="w-10 h-10 text-white" />
-              </div>
-            )}
+            <BrandLogo
+              logoUrl={logoUrl}
+              alt={appName}
+              className="relative w-20 h-20 mx-auto rounded-2xl shadow-2xl border border-white/20 transition-transform duration-300 group-hover:scale-105"
+              imgClassName="p-1 object-contain bg-white"
+              fallback={
+                <div className="relative w-20 h-20 mx-auto rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-700 flex items-center justify-center shadow-2xl border border-white/20 transition-transform duration-300 group-hover:scale-105">
+                  <Wifi className="w-10 h-10 text-white" />
+                </div>
+              }
+            />
           </div>
           <h2 className="text-3xl sm:text-4xl font-black tracking-tight bg-gradient-to-r from-white via-slate-100 to-slate-400 gradient-text">
             {appName}

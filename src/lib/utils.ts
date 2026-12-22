@@ -145,7 +145,8 @@ export async function safeParseJsonResponse<T = Record<string, unknown>>(
 
 export async function compressImageToDataUrl(
   file: File,
-  maxSize = 256
+  maxSize = 256,
+  maxDataUrlLength = 140000
 ): Promise<string> {
   if (!file.type.startsWith('image/')) {
     throw new Error('File harus berupa gambar (PNG, JPG, WebP, atau SVG).');
@@ -154,36 +155,95 @@ export async function compressImageToDataUrl(
     throw new Error('Ukuran file logo maksimal 5 MB.');
   }
 
-  return new Promise((resolve, reject) => {
-    const objectUrl = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      try {
-        const scale = Math.min(1, maxSize / Math.max(img.width || 1, img.height || 1));
-        const width = Math.max(1, Math.round((img.width || maxSize) * scale));
-        const height = Math.max(1, Math.round((img.height || maxSize) * scale));
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          throw new Error('Browser tidak mendukung pemrosesan gambar.');
+  const isSvg = file.type === 'image/svg+xml' || file.name.toLowerCase().endsWith('.svg');
+
+  const loadImage = (src: string): Promise<HTMLImageElement> =>
+    new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () =>
+        reject(new Error('File gambar tidak dapat dibaca. Gunakan PNG, JPG, WebP, atau SVG.'));
+      img.src = src;
+    });
+
+  let objectUrl = '';
+  try {
+    if (isSvg) {
+      const svgText = await file.text();
+      const svgBlob = new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' });
+      objectUrl = URL.createObjectURL(svgBlob);
+    } else {
+      objectUrl = URL.createObjectURL(file);
+    }
+
+    const img = await loadImage(objectUrl);
+    const natW = img.naturalWidth || img.width || maxSize;
+    const natH = img.naturalHeight || img.height || maxSize;
+
+    const sizes = Array.from(
+      new Set([maxSize, 224, 192, 160, 128, 96].filter((s) => s <= Math.max(maxSize, 96)))
+    ).sort((a, b) => b - a);
+
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Browser tidak mendukung pemrosesan gambar.');
+    }
+
+    let bestCandidate = '';
+
+    for (const target of sizes) {
+      const scale = Math.min(1, target / Math.max(natW, natH, 1));
+      const width = Math.max(1, Math.round(natW * scale));
+      const height = Math.max(1, Math.round(natH * scale));
+      canvas.width = width;
+      canvas.height = height;
+
+      // 1) Try WebP (preserves transparency, much smaller than PNG)
+      ctx.clearRect(0, 0, width, height);
+      ctx.drawImage(img, 0, 0, width, height);
+      for (const quality of [0.9, 0.8, 0.68, 0.56]) {
+        const webpUrl = canvas.toDataURL('image/webp', quality);
+        if (webpUrl.startsWith('data:image/webp') && webpUrl.length <= maxDataUrlLength) {
+          return webpUrl;
         }
-        ctx.clearRect(0, 0, width, height);
-        ctx.drawImage(img, 0, 0, width, height);
-        const dataUrl = canvas.toDataURL('image/png');
-        resolve(dataUrl);
-      } catch (err) {
-        reject(err instanceof Error ? err : new Error('Gagal mengompres logo.'));
-      } finally {
-        URL.revokeObjectURL(objectUrl);
+        if (!bestCandidate || webpUrl.length < bestCandidate.length) {
+          bestCandidate = webpUrl;
+        }
       }
-    };
-    img.onerror = () => {
+
+      // 2) Try PNG if compact (ideal for crisp flat vector logos)
+      const pngUrl = canvas.toDataURL('image/png');
+      if (pngUrl.length <= maxDataUrlLength) {
+        return pngUrl;
+      }
+
+      // 3) Fallback JPEG with clean white background (for high-detail photos)
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, width, height);
+      ctx.drawImage(img, 0, 0, width, height);
+      for (const quality of [0.86, 0.72, 0.58]) {
+        const jpegUrl = canvas.toDataURL('image/jpeg', quality);
+        if (jpegUrl.length <= maxDataUrlLength) {
+          return jpegUrl;
+        }
+        if (!bestCandidate || jpegUrl.length < bestCandidate.length) {
+          bestCandidate = jpegUrl;
+        }
+      }
+    }
+
+    if (bestCandidate && bestCandidate.length <= maxDataUrlLength) {
+      return bestCandidate;
+    }
+
+    throw new Error(
+      'Ukuran logo terlalu kompleks untuk disimpan. Gunakan file logo yang lebih sederhana (PNG/SVG/JPG < 1 MB).'
+    );
+  } finally {
+    if (objectUrl) {
       URL.revokeObjectURL(objectUrl);
-      reject(new Error('File gambar tidak dapat dibaca. Gunakan PNG, JPG, atau WebP.'));
-    };
-    img.src = objectUrl;
-  });
+    }
+  }
 }
 

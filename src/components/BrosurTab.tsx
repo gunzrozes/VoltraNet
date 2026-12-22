@@ -20,6 +20,7 @@ import {
   Wifi,
 } from 'lucide-react';
 import { AppConfig } from '../types/billing';
+import { BrandLogo } from './BrandLogo';
 import {
   authorizedFetch,
   formatPhoneID,
@@ -855,22 +856,20 @@ export const BrosurTab: React.FC<BrosurTabProps> = ({ config, sessionToken, noti
                 className="relative z-10 flex items-center justify-between gap-3 pb-4 border-b border-white/15"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  {config.logoUrl ? (
-                    <img
-                      src={config.logoUrl}
-                      crossOrigin="anonymous"
-                      referrerPolicy="no-referrer"
-                      alt={config.appName}
-                      className="w-9 h-9 rounded-xl object-cover border border-white/30 shadow-md"
-                    />
-                  ) : (
-                    <div
-                      className="w-9 h-9 rounded-xl flex items-center justify-center font-black text-xs text-white border border-white/30"
-                      style={{ background: s.cardBg }}
-                    >
-                      {config.appName.slice(0, 2).toUpperCase()}
-                    </div>
-                  )}
+                  <BrandLogo
+                    logoUrl={config.logoUrl}
+                    alt={config.appName}
+                    className="w-9 h-9 rounded-xl"
+                    imgClassName="p-0.5 object-contain bg-white border border-white/30 shadow-md"
+                    fallback={
+                      <div
+                        className="w-9 h-9 rounded-xl flex items-center justify-center font-black text-xs text-white border border-white/30 shrink-0"
+                        style={{ background: s.cardBg }}
+                      >
+                        {config.appName.slice(0, 2).toUpperCase()}
+                      </div>
+                    }
+                  />
                   <span className="font-black text-xs uppercase tracking-wider truncate">
                     {config.appName}
                   </span>

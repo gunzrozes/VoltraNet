@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { AppConfig, ClientRecord } from '../types/billing';
+import { BrandLogo } from './BrandLogo';
 import { formatPhoneID, formatRupiah, getUnpaidMonthsUntilNow } from '../lib/utils';
 import {
   buildDynamicQrisPayload,
@@ -250,18 +251,17 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
 
           <div className="flex flex-col sm:flex-row justify-between items-start gap-4 border-b-2 border-slate-100 pb-5 relative z-10">
             <div className="flex items-center gap-3.5">
-              {config.logoUrl ? (
-                <img
-                  src={config.logoUrl}
-                  referrerPolicy="no-referrer"
-                  alt={config.appName}
-                  className="w-14 h-14 rounded-2xl object-cover border border-slate-200"
-                />
-              ) : (
-                <div className="w-14 h-14 rounded-2xl bg-blue-600 text-white flex items-center justify-center font-black text-lg">
-                  {config.appName.slice(0, 2)}
-                </div>
-              )}
+              <BrandLogo
+                logoUrl={config.logoUrl}
+                alt={config.appName}
+                className="w-14 h-14 rounded-2xl"
+                imgClassName="p-1 object-contain bg-white border border-slate-200"
+                fallback={
+                  <div className="w-14 h-14 rounded-2xl bg-blue-600 text-white flex items-center justify-center font-black text-lg shrink-0">
+                    {config.appName.slice(0, 2)}
+                  </div>
+                }
+              />
               <div>
                 <h2 className="text-2xl font-black text-blue-700">{config.appName}</h2>
                 <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mt-0.5">

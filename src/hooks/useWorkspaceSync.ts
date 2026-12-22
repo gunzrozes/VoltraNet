@@ -114,8 +114,15 @@ export function useWorkspaceSync(
   const [backups, setBackups] = useState<CloudBackupRecord[]>([]);
 
   const configDebounceRef = useRef<number | null>(null);
+  const configRef = useRef<AppConfig>(config);
+  const configRevRef = useRef<number>(0);
+  const savingConfigRef = useRef<boolean>(false);
   const clientsRef = useRef<ClientRecord[]>(clients);
   const seededUidRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    configRef.current = config;
+  }, [config]);
 
   useEffect(() => {
     clientsRef.current = clients;
@@ -206,11 +213,15 @@ export function useWorkspaceSync(
         doc(db, 'workspaces', uid, 'config', 'main'),
         (snap) => {
           if (snap.exists()) {
+            // Skip overwriting local edits while a local config write is pending/in-flight
+            if (configDebounceRef.current !== null || savingConfigRef.current) {
+              return;
+            }
             const d = snap.data();
             setConfig((prev) => ({
               ...prev,
               appName: d.appName || prev.appName,
-              logoUrl: d.logoUrl ?? prev.logoUrl,
+              logoUrl: typeof d.logoUrl === 'string' ? d.logoUrl : prev.logoUrl,
               theme: d.theme || prev.theme,
               autoDarkMode: d.autoDarkMode ?? prev.autoDarkMode,
               autoBackupInterval: d.autoBackupInterval || prev.autoBackupInterval,
@@ -427,80 +438,111 @@ export function useWorkspaceSync(
     };
   }, [authReady, uid]);
 
-  // --- AUTOSAVE CONFIG (Debounced >= 1s) ---
+  // --- AUTOSAVE CONFIG (Safe outside React state updater, prevents stale overwrite & base64 truncation) ---
   const updateConfig = useCallback(
     (updater: Partial<AppConfig> | ((prev: AppConfig) => AppConfig)) => {
-      setConfig((prev) => {
-        const next = typeof updater === 'function' ? updater(prev) : { ...prev, ...updater };
-        setSyncState('saving');
+      const prev = configRef.current;
+      const candidate = typeof updater === 'function' ? updater(prev) : { ...prev, ...updater };
+      const rawLogo = typeof candidate.logoUrl === 'string' ? candidate.logoUrl.trim() : '';
 
-        if (configDebounceRef.current) window.clearTimeout(configDebounceRef.current);
-        configDebounceRef.current = window.setTimeout(async () => {
-          if (!uid) {
-            setSyncState('synced-local');
-            setLastSyncedAt(new Date().toLocaleTimeString('id-ID'));
-            return;
-          }
-          const path = `workspaces/${uid}/config/main`;
-          try {
-            await setDoc(doc(db, 'workspaces', uid, 'config', 'main'), {
-              ownerId: uid,
-              appName: next.appName.slice(0, 80),
-              logoUrl: (next.logoUrl || '').slice(0, 200000),
-              theme: next.theme,
-              autoDarkMode: next.autoDarkMode,
-              autoBackupInterval: next.autoBackupInterval,
-              payment: next.payment,
-              packages: next.packages.slice(0, 50),
-              mikrotik: { ...next.mikrotik, password: '' }, // never persist router password in config doc
-              telegram: next.telegram,
-              updatedAt: serverTimestamp(),
-            });
+      let safeLogoUrl = rawLogo;
+      if (rawLogo.length > 195000) {
+        notify('error', 'Ukuran logo melebihi batas cloud (maks. ~190 KB). Kompres atau pilih gambar lebih kecil.');
+        safeLogoUrl = prev.logoUrl;
+      }
+
+      const next: AppConfig = {
+        ...candidate,
+        logoUrl: safeLogoUrl,
+      };
+
+      configRef.current = next;
+      const rev = ++configRevRef.current;
+      setConfig(next);
+      setSyncState('saving');
+
+      try {
+        localStorage.setItem(`${LOCAL_MIRROR_KEY}_config`, JSON.stringify(next));
+      } catch {
+        // ignore quota
+      }
+
+      if (configDebounceRef.current !== null) {
+        window.clearTimeout(configDebounceRef.current);
+      }
+
+      configDebounceRef.current = window.setTimeout(async () => {
+        configDebounceRef.current = null;
+        if (!uid) {
+          setSyncState('synced-local');
+          setLastSyncedAt(new Date().toLocaleTimeString('id-ID'));
+          return;
+        }
+        const path = `workspaces/${uid}/config/main`;
+        savingConfigRef.current = true;
+        try {
+          await setDoc(doc(db, 'workspaces', uid, 'config', 'main'), {
+            ownerId: uid,
+            appName: next.appName.slice(0, 80),
+            logoUrl: next.logoUrl || '',
+            theme: next.theme,
+            autoDarkMode: next.autoDarkMode,
+            autoBackupInterval: next.autoBackupInterval,
+            payment: next.payment,
+            packages: next.packages.slice(0, 50),
+            mikrotik: { ...next.mikrotik, password: '' }, // never persist router password in config doc
+            telegram: next.telegram,
+            updatedAt: serverTimestamp(),
+          });
+
+          if (rev === configRevRef.current) {
             setSyncState('saved');
             setLastSyncedAt(new Date().toLocaleTimeString('id-ID'));
-
-            // Keep public portal_invoices synced with latest appName, bank, wallet & QRIS
-            if (clientsRef.current.length > 0) {
-              const bankSummary = next.payment.bankName
-                ? `${next.payment.bankName} - ${next.payment.bankAcc} (A/N ${next.payment.bankAn})`
-                : 'Hubungi Admin';
-              const walletSummary = next.payment.walletName
-                ? `${next.payment.walletName} - ${next.payment.walletNum}`
-                : 'Hubungi Admin';
-              Promise.all(
-                clientsRef.current.slice(0, 120).map((c) =>
-                  setDoc(doc(db, 'portal_invoices', c.id), {
-                    clientId: c.id,
-                    ownerId: uid,
-                    name: c.name.slice(0, 120),
-                    package: c.package.slice(0, 120),
-                    price: Number(c.price) || 0,
-                    period: String(c.period || new Date().getFullYear()),
-                    dueDay: getJatuhTempoStr(c.tglPasang),
-                    tipeAkun: c.tipeAkun,
-                    months: c.months,
-                    appName: next.appName.slice(0, 80),
-                    bankSummary: bankSummary.slice(0, 200),
-                    walletSummary: walletSummary.slice(0, 200),
-                    walletNum: String(next.payment.walletNum || '').slice(0, 40),
-                    merchantName: String(next.payment.bankAn || next.appName || '').slice(0, 120),
-                    merchantCity: String(next.payment.merchantCity || '').slice(0, 80),
-                    staticQris: String(next.payment.staticQris || '').trim().slice(0, 1500),
-                    updatedAt: serverTimestamp(),
-                  }).catch(() => {})
-                )
-              ).catch(() => {});
-            }
-          } catch (err) {
-            setSyncState('error');
-            handleFirestoreError(err, OperationType.WRITE, path);
           }
-        }, 500);
 
-        return next;
-      });
+          // Keep public portal_invoices synced with latest appName, bank, wallet & QRIS
+          if (clientsRef.current.length > 0) {
+            const bankSummary = next.payment.bankName
+              ? `${next.payment.bankName} - ${next.payment.bankAcc} (A/N ${next.payment.bankAn})`
+              : 'Hubungi Admin';
+            const walletSummary = next.payment.walletName
+              ? `${next.payment.walletName} - ${next.payment.walletNum}`
+              : 'Hubungi Admin';
+            Promise.all(
+              clientsRef.current.slice(0, 120).map((c) =>
+                setDoc(doc(db, 'portal_invoices', c.id), {
+                  clientId: c.id,
+                  ownerId: uid,
+                  name: c.name.slice(0, 120),
+                  package: c.package.slice(0, 120),
+                  price: Number(c.price) || 0,
+                  period: String(c.period || new Date().getFullYear()),
+                  dueDay: getJatuhTempoStr(c.tglPasang),
+                  tipeAkun: c.tipeAkun,
+                  months: c.months,
+                  appName: next.appName.slice(0, 80),
+                  bankSummary: bankSummary.slice(0, 200),
+                  walletSummary: walletSummary.slice(0, 200),
+                  walletNum: String(next.payment.walletNum || '').slice(0, 40),
+                  merchantName: String(next.payment.bankAn || next.appName || '').slice(0, 120),
+                  merchantCity: String(next.payment.merchantCity || '').slice(0, 80),
+                  staticQris: String(next.payment.staticQris || '').trim().slice(0, 1500),
+                  updatedAt: serverTimestamp(),
+                }).catch(() => {})
+              )
+            ).catch(() => {});
+          }
+        } catch (err) {
+          setSyncState('error');
+          handleFirestoreError(err, OperationType.WRITE, path);
+        } finally {
+          if (rev === configRevRef.current) {
+            savingConfigRef.current = false;
+          }
+        }
+      }, 350);
     },
-    [uid]
+    [uid, notify]
   );
 
   // Sync non-PII invoice to /portal_invoices/{clientId}
