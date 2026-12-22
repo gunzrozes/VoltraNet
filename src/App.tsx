@@ -50,13 +50,14 @@ import {
 import { SheetsSyncConfig } from './components/GoogleSheetsPanel';
 import { BrandLogo } from './components/BrandLogo';
 import { MobileSplashScreen } from './components/MobileSplashScreen';
+import { YearPeriodSelect } from './components/YearPeriodSelect';
 import {
   applyClientHeadBranding,
   fetchServerPwaMeta,
   isServerBrandingApiAvailable,
   syncPwaBrandingToServer,
 } from './lib/pwaBranding';
-import { authorizedFetch, isNightTimeForAutoDark } from './lib/utils';
+import { authorizedFetch, extractRecordYear, isNightTimeForAutoDark } from './lib/utils';
 
 function computeSheetsSnapshotHash(data: SheetSyncPayload): string {
   const norm = {
@@ -310,6 +311,43 @@ function MainApplication() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
+  const [selectedYear, setSelectedYear] = useState<string>(() => {
+    try {
+      const saved = localStorage.getItem('gunz_selected_year_v1');
+      if (saved === 'all' || (saved && /^\d{4}$/.test(saved))) return saved;
+    } catch {
+      // ignore
+    }
+    return 'all';
+  });
+
+  const handleChangeYear = useCallback((year: string) => {
+    setSelectedYear(year);
+    try {
+      localStorage.setItem('gunz_selected_year_v1', year);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const availableYears = useMemo(() => {
+    const nowYear = new Date().getFullYear();
+    const set = new Set<string>([String(nowYear - 1), String(nowYear), String(nowYear + 1)]);
+    clients.forEach((c) => {
+      const y = extractRecordYear(c.period);
+      if (y) set.add(y);
+    });
+    expenses.forEach((e) => {
+      const y = extractRecordYear(e.date);
+      if (y) set.add(y);
+    });
+    tickets.forEach((t) => {
+      const y = extractRecordYear(t.tglLapor);
+      if (y) set.add(y);
+    });
+    return Array.from(set).sort((a, b) => Number(b) - Number(a));
+  }, [clients, expenses, tickets]);
+
   const lastPwaSyncKeyRef = useRef<string>('');
   const pwaVersionRef = useRef<number | undefined>(undefined);
   const serverHasCustomIconsRef = useRef<boolean | null>(null);
@@ -1439,6 +1477,14 @@ function MainApplication() {
                   <X className="w-5 h-5" />
                 </button>
               </div>
+              <div className="pt-3 pb-1 shrink-0">
+                <YearPeriodSelect
+                  selectedYear={selectedYear}
+                  availableYears={availableYears}
+                  onChangeYear={handleChangeYear}
+                  variant="full"
+                />
+              </div>
               <nav className="flex-1 min-h-0 py-3 space-y-1.5 overflow-y-auto">
                 {TAB_ORDER.map((tab) => {
                   const active = activeTab === tab.id;
@@ -1535,6 +1581,15 @@ function MainApplication() {
           </div>
 
           <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+            {/* Global Year Period Selector (desktop header; mobile uses drawer & tab toolbars) */}
+            <YearPeriodSelect
+              selectedYear={selectedYear}
+              availableYears={availableYears}
+              onChangeYear={handleChangeYear}
+              variant="compact"
+              className="hidden lg:inline-flex"
+            />
+
             {/* Global Command Palette Trigger */}
             <motion.button
               type="button"
@@ -1639,6 +1694,9 @@ function MainApplication() {
                     trafficHistory={trafficHistory}
                     sessionToken={sessionToken}
                     portalUrl={`${portalBaseUrl}?portal=client`}
+                    selectedYear={selectedYear}
+                    availableYears={availableYears}
+                    onChangeYear={handleChangeYear}
                     onRefresh={refreshTelemetry}
                     onSaveClient={loggedSaveClient}
                     onSaveOdp={saveOdp}
@@ -1656,6 +1714,9 @@ function MainApplication() {
                     clients={clients}
                     sessionToken={sessionToken}
                     portalBaseUrl={portalBaseUrl}
+                    selectedYear={selectedYear}
+                    availableYears={availableYears}
+                    onChangeYear={handleChangeYear}
                     onSaveClient={loggedSaveClient}
                     onDeleteClient={loggedDeleteClient}
                     onUpdateConfig={updateConfig}
@@ -1670,6 +1731,9 @@ function MainApplication() {
                     sessionToken={sessionToken}
                     portalBaseUrl={portalBaseUrl}
                     paymentProofs={paymentProofs}
+                    selectedYear={selectedYear}
+                    availableYears={availableYears}
+                    onChangeYear={handleChangeYear}
                     onSaveClient={loggedSaveClient}
                     onReviewProof={reviewPaymentProof}
                     onDeleteProof={deletePaymentProof}
@@ -1682,6 +1746,9 @@ function MainApplication() {
                   <TicketingTab
                     clients={clients}
                     tickets={tickets}
+                    selectedYear={selectedYear}
+                    availableYears={availableYears}
+                    onChangeYear={handleChangeYear}
                     onSaveTicket={loggedSaveTicket}
                     notify={notify}
                   />
@@ -1691,6 +1758,9 @@ function MainApplication() {
                   <LaporanTab
                     clients={clients}
                     expenses={expenses}
+                    selectedYear={selectedYear}
+                    availableYears={availableYears}
+                    onChangeYear={handleChangeYear}
                     onSaveExpense={loggedSaveExpense}
                     onDeleteExpense={loggedDeleteExpense}
                     notify={notify}

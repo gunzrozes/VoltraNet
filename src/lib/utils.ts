@@ -247,3 +247,8 @@ export async function compressImageToDataUrl(
   }
 }
 
+export function extractRecordYear(raw?: string | null): string {
+  const s = String(raw || '').trim();
+  const match = s.match(/(?:^|\D)(20\d{2}|19\d{2})(?:\D|$)/);
+  return match ? match[1] : '';
+}

@@ -22,7 +22,8 @@ import {
   Wallet,
 } from 'lucide-react';
 import { ClientRecord, ExpenseRecord, LIST_BULAN } from '../types/billing';
-import { formatRupiah } from '../lib/utils';
+import { extractRecordYear, formatRupiah } from '../lib/utils';
+import { YearPeriodSelect } from './YearPeriodSelect';
 
 Chart.register(BarController, BarElement, CategoryScale, LinearScale, Tooltip, Legend);
 
@@ -38,6 +39,9 @@ const EXPENSE_CATEGORIES = [
 interface LaporanTabProps {
   clients: ClientRecord[];
   expenses: ExpenseRecord[];
+  selectedYear?: string;
+  availableYears?: string[];
+  onChangeYear?: (year: string) => void;
   onSaveExpense: (expense: ExpenseRecord) => Promise<void>;
   onDeleteExpense: (expenseId: string) => Promise<void>;
   notify: (type: 'success' | 'error' | 'info' | 'warning', text: string) => void;
@@ -46,6 +50,9 @@ interface LaporanTabProps {
 export const LaporanTab: React.FC<LaporanTabProps> = ({
   clients,
   expenses,
+  selectedYear = 'all',
+  availableYears = [],
+  onChangeYear,
   onSaveExpense,
   onDeleteExpense,
   notify,
@@ -66,7 +73,19 @@ export const LaporanTab: React.FC<LaporanTabProps> = ({
   const [expAmount, setExpAmount] = useState('');
   const [confirmDeleteExpId, setConfirmDeleteExpId] = useState<string | null>(null);
 
-  // Financial aggregates
+  const currentYearNum = new Date().getFullYear();
+
+  const yearScopedClients = useMemo(() => {
+    if (selectedYear === 'all') return clients;
+    return clients.filter((c) => (extractRecordYear(c.period) || String(currentYearNum)) === selectedYear);
+  }, [clients, selectedYear, currentYearNum]);
+
+  const yearScopedExpenses = useMemo(() => {
+    if (selectedYear === 'all') return expenses;
+    return expenses.filter((e) => extractRecordYear(e.date) === selectedYear);
+  }, [expenses, selectedYear]);
+
+  // Financial aggregates (scoped to selectedYear; annualMap stays global for side-by-side comparison)
   const report = useMemo(() => {
     let totalLunas = 0;
     let totalNunggak = 0;
@@ -76,8 +95,19 @@ export const LaporanTab: React.FC<LaporanTabProps> = ({
     const currentMonthIdx = new Date().getMonth();
     const currentYear = new Date().getFullYear();
 
+    // Global annual totals across all years
     clients.forEach((c) => {
-      const year = c.period || String(currentYear);
+      const year = extractRecordYear(c.period) || String(currentYear);
+      const price = Number(c.price) || 0;
+      LIST_BULAN.forEach((m) => {
+        if (c.months && c.months[m] === 'Lunas') {
+          annualMap[year] = (annualMap[year] || 0) + price;
+        }
+      });
+    });
+
+    yearScopedClients.forEach((c) => {
+      const year = extractRecordYear(c.period) || String(currentYear);
       const clientYearNum = parseInt(year, 10) || currentYear;
       const price = Number(c.price) || 0;
 
@@ -85,7 +115,6 @@ export const LaporanTab: React.FC<LaporanTabProps> = ({
         if (c.months && c.months[m] === 'Lunas') {
           totalLunas += price;
           monthLunas[idx] += price;
-          annualMap[year] = (annualMap[year] || 0) + price;
         } else {
           const isDue =
             clientYearNum < currentYear ||
@@ -98,18 +127,21 @@ export const LaporanTab: React.FC<LaporanTabProps> = ({
       });
     });
 
-    const totalExpenses = expenses.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+    const totalExpenses = yearScopedExpenses.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
     const netCashFlow = totalLunas - totalExpenses;
     const totalProjection = totalLunas + totalNunggak;
     const collectionRate = totalProjection > 0 ? Math.round((totalLunas / totalProjection) * 100) : 0;
     const arpu =
-      clients.length > 0
-        ? Math.round(clients.reduce((s, c) => s + (Number(c.price) || 0), 0) / clients.length)
+      yearScopedClients.length > 0
+        ? Math.round(
+            yearScopedClients.reduce((s, c) => s + (Number(c.price) || 0), 0) /
+              yearScopedClients.length
+          )
         : 0;
     const expenseRatio = totalLunas > 0 ? Math.round((totalExpenses / totalLunas) * 100) : 0;
 
     const packageMap = new Map<string, { name: string; clients: number; monthlyRevenue: number }>();
-    clients.forEach((c) => {
+    yearScopedClients.forEach((c) => {
       const key = (c.package || 'Lainnya').trim();
       const prev = packageMap.get(key) || { name: key, clients: 0, monthlyRevenue: 0 };
       prev.clients += 1;
@@ -134,7 +166,7 @@ export const LaporanTab: React.FC<LaporanTabProps> = ({
       monthNunggak,
       annualMap,
     };
-  }, [clients, expenses]);
+  }, [clients, yearScopedClients, yearScopedExpenses]);
 
   // ROI calculation (matches original Index_6c6fc532.html formula)
   const roi = useMemo(() => {
@@ -257,7 +289,7 @@ export const LaporanTab: React.FC<LaporanTabProps> = ({
       ...LIST_BULAN.map((m) => `Status_${m}`),
     ];
     let csv = `${headers.join(',')}\n`;
-    clients.forEach((c) => {
+    yearScopedClients.forEach((c) => {
       const row = [
         c.id,
         `"${c.name.replace(/"/g, '""')}"`,
@@ -276,7 +308,8 @@ export const LaporanTab: React.FC<LaporanTabProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `Report_Klien_${new Date().toISOString().split('T')[0]}.csv`;
+    const yrTag = selectedYear === 'all' ? 'SemuaTahun' : selectedYear;
+    a.download = `Report_Klien_${yrTag}_${new Date().toISOString().split('T')[0]}.csv`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -297,7 +330,7 @@ export const LaporanTab: React.FC<LaporanTabProps> = ({
       lines.push(`BULANAN,Lunas ${m},${m},${report.monthLunas[idx]}`);
       lines.push(`BULANAN,Nunggak ${m},${m},${report.monthNunggak[idx]}`);
     });
-    expenses.forEach((exp) => {
+    yearScopedExpenses.forEach((exp) => {
       lines.push(`PENGELUARAN,"${exp.desc.replace(/"/g, '""')}",${exp.date},${exp.amount}`);
     });
 
@@ -305,7 +338,8 @@ export const LaporanTab: React.FC<LaporanTabProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `LabaRugi_Pengeluaran_${new Date().toISOString().split('T')[0]}.csv`;
+    const yrTag = selectedYear === 'all' ? 'SemuaTahun' : selectedYear;
+    a.download = `LabaRugi_Pengeluaran_${yrTag}_${new Date().toISOString().split('T')[0]}.csv`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -356,10 +390,19 @@ export const LaporanTab: React.FC<LaporanTabProps> = ({
             Laporan Finansial &amp; Estimator ROI
           </h2>
           <p className="text-sm theme-text-muted mt-1">
-            Analisis pendapatan, piutang, ARPU, arus kas, dan kalkulator bisnis RT-RW NET.
+            Analisis pendapatan, piutang, ARPU, arus kas, dan kalkulator bisnis RT-RW NET
+            {selectedYear !== 'all' ? ` · Periode Tahun ${selectedYear}` : ''}.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 no-print">
+          {onChangeYear && availableYears.length > 0 && (
+            <YearPeriodSelect
+              selectedYear={selectedYear}
+              availableYears={availableYears}
+              onChangeYear={onChangeYear}
+              variant="inline"
+            />
+          )}
           <button
             type="button"
             onClick={() => window.print()}
@@ -653,17 +696,32 @@ export const LaporanTab: React.FC<LaporanTabProps> = ({
               {Object.keys(report.annualMap).length === 0 ? (
                 <p className="text-xs theme-text-muted">Belum ada pemasukan tercatat.</p>
               ) : (
-                Object.entries(report.annualMap).map(([yr, total]) => (
-                  <div
-                    key={yr}
-                    className="flex items-center justify-between p-3 rounded-xl bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 text-sm font-bold"
-                  >
-                    <span>Tahun {yr}</span>
-                    <span className="text-blue-600 dark:text-blue-400 font-black tabular-nums">
-                      {formatRupiah(total)}
-                    </span>
-                  </div>
-                ))
+                Object.entries(report.annualMap)
+                  .sort((a, b) => Number(b[0]) - Number(a[0]))
+                  .map(([yr, total]) => {
+                    const isSelected = selectedYear === yr;
+                    return (
+                      <button
+                        key={yr}
+                        type="button"
+                        onClick={() => onChangeYear?.(isSelected ? 'all' : yr)}
+                        className={`w-full flex items-center justify-between p-3 rounded-xl border text-sm font-bold transition-colors cursor-pointer ${
+                          isSelected
+                            ? 'bg-blue-600 text-white border-blue-500 shadow-md'
+                            : 'bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800 hover:bg-blue-100 dark:hover:bg-blue-900/35'
+                        }`}
+                      >
+                        <span>Tahun {yr}</span>
+                        <span
+                          className={`font-black tabular-nums ${
+                            isSelected ? 'text-white' : 'text-blue-600 dark:text-blue-400'
+                          }`}
+                        >
+                          {formatRupiah(total)}
+                        </span>
+                      </button>
+                    );
+                  })
               )}
             </div>
           </div>
@@ -673,7 +731,7 @@ export const LaporanTab: React.FC<LaporanTabProps> = ({
           <div className="flex items-center justify-between border-b theme-border pb-3 mb-4">
             <h3 className="font-bold">Catat Pengeluaran Operasional</h3>
             <span className="text-xs font-bold text-rose-500 tabular-nums">
-              {expenses.length} Catatan
+              {yearScopedExpenses.length} Catatan
             </span>
           </div>
           <form onSubmit={handleAddExpense} className="grid grid-cols-1 sm:grid-cols-12 gap-2 mb-4 no-print">
@@ -719,12 +777,14 @@ export const LaporanTab: React.FC<LaporanTabProps> = ({
           </form>
 
           <ul className="divide-y theme-border flex-1 overflow-y-auto pr-1 space-y-1 max-h-[290px]">
-            {expenses.length === 0 ? (
+            {yearScopedExpenses.length === 0 ? (
               <li className="text-xs theme-text-muted py-8 text-center">
-                Belum ada catatan pengeluaran operasional.
+                {selectedYear === 'all'
+                  ? 'Belum ada catatan pengeluaran operasional.'
+                  : `Belum ada catatan pengeluaran di tahun ${selectedYear}.`}
               </li>
             ) : (
-              expenses.map((exp) => {
+              yearScopedExpenses.map((exp) => {
                 const isConfirming = confirmDeleteExpId === exp.id;
                 return (
                   <li

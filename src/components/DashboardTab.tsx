@@ -49,8 +49,15 @@ import {
   TabId,
   TicketRecord,
 } from '../types/billing';
-import { authorizedFetch, formatBytes, formatRupiah, getUnpaidMonthsUntilNow } from '../lib/utils';
+import {
+  authorizedFetch,
+  extractRecordYear,
+  formatBytes,
+  formatRupiah,
+  getUnpaidMonthsUntilNow,
+} from '../lib/utils';
 import { GisMapSection } from './GisMapSection';
+import { YearPeriodSelect } from './YearPeriodSelect';
 
 interface DashboardTabProps {
   config: AppConfig;
@@ -62,6 +69,9 @@ interface DashboardTabProps {
   trafficHistory: Array<{ label: string; rx: number; tx: number }>;
   sessionToken: string | null;
   portalUrl: string;
+  selectedYear?: string;
+  availableYears?: string[];
+  onChangeYear?: (year: string) => void;
   onRefresh: () => void;
   onSaveClient: (client: ClientRecord) => Promise<void> | void;
   onSaveOdp: (odp: OdpNode) => Promise<void> | void;
@@ -86,6 +96,9 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   trafficHistory,
   sessionToken,
   portalUrl,
+  selectedYear = 'all',
+  availableYears = [],
+  onChangeYear,
   onRefresh,
   onSaveClient,
   onSaveOdp,
@@ -301,6 +314,16 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   const currentMonthLabel = LIST_BULAN[new Date().getMonth()];
   const currentYear = new Date().getFullYear();
 
+  const scopedClients = useMemo(() => {
+    if (selectedYear === 'all') return clients;
+    return clients.filter((c) => (extractRecordYear(c.period) || String(currentYear)) === selectedYear);
+  }, [clients, selectedYear, currentYear]);
+
+  const scopedTickets = useMemo(() => {
+    if (selectedYear === 'all') return tickets;
+    return tickets.filter((t) => extractRecordYear(t.tglLapor) === selectedYear);
+  }, [tickets, selectedYear]);
+
   const kpis = useMemo(() => {
     let paidThisMonth = 0;
     let collectedThisMonth = 0;
@@ -312,7 +335,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     let pppoeCount = 0;
     let hotspotCount = 0;
 
-    clients.forEach((c) => {
+    scopedClients.forEach((c) => {
       const price = Number(c.price) || 0;
       potentialThisMonth += price;
       const unpaid = getUnpaidMonthsUntilNow(c);
@@ -334,14 +357,14 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
 
     const collectionRate =
       potentialThisMonth > 0 ? Math.round((collectedThisMonth / potentialThisMonth) * 100) : 0;
-    const pendingTickets = tickets.filter((t) => t.status === 'Menunggu').length;
-    const activeTickets = tickets.filter((t) => t.status !== 'Selesai').length;
+    const pendingTickets = scopedTickets.filter((t) => t.status === 'Menunggu').length;
+    const activeTickets = scopedTickets.filter((t) => t.status !== 'Selesai').length;
 
     const totalPorts = odps.reduce((sum, o) => sum + (Number(o.totalPort) || 0), 0);
     const usedPorts = odps.reduce((sum, o) => sum + (Number(o.usedPort) || 0), 0);
 
     return {
-      totalClients: clients.length,
+      totalClients: scopedClients.length,
       paidThisMonth,
       collectedThisMonth,
       potentialThisMonth,
@@ -357,7 +380,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       totalPorts,
       usedPorts,
     };
-  }, [clients, tickets, odps, currentMonthLabel]);
+  }, [scopedClients, scopedTickets, odps, currentMonthLabel]);
 
   // Honest user telemetry mapping: strictly OFFLINE & 0 B when router disconnected
   const allUsers = useMemo(() => {
@@ -748,6 +771,14 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           </div>
 
           <div className="flex items-center gap-2 flex-wrap xl:shrink-0">
+            {onChangeYear && availableYears.length > 0 && (
+              <YearPeriodSelect
+                selectedYear={selectedYear}
+                availableYears={availableYears}
+                onChangeYear={onChangeYear}
+                variant="inline"
+              />
+            )}
             <motion.button
               type="button"
               whileTap={{ scale: 0.96 }}

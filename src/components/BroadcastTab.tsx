@@ -25,12 +25,14 @@ import {
 } from '../types/billing';
 import {
   authorizedFetch,
+  extractRecordYear,
   formatPhoneID,
   formatRupiah,
   getJatuhTempoStr,
   getUnpaidMonthsUntilNow,
 } from '../lib/utils';
 import { PaymentProofQueue } from './PaymentProofQueue';
+import { YearPeriodSelect } from './YearPeriodSelect';
 
 interface BroadcastTabProps {
   config: AppConfig;
@@ -38,6 +40,9 @@ interface BroadcastTabProps {
   sessionToken: string | null;
   portalBaseUrl: string;
   paymentProofs?: PaymentProofRecord[];
+  selectedYear?: string;
+  availableYears?: string[];
+  onChangeYear?: (year: string) => void;
   onSaveClient: (client: ClientRecord) => Promise<void> | void;
   onReviewProof?: (
     proofId: string,
@@ -82,6 +87,9 @@ export const BroadcastTab: React.FC<BroadcastTabProps> = ({
   sessionToken,
   portalBaseUrl,
   paymentProofs = [],
+  selectedYear = 'all',
+  availableYears = [],
+  onChangeYear,
   onSaveClient,
   onReviewProof,
   onDeleteProof,
@@ -150,7 +158,13 @@ export const BroadcastTab: React.FC<BroadcastTabProps> = ({
       '',
     ];
 
-    clients.forEach((c) => {
+    const currentYearStr = String(new Date().getFullYear());
+    const yearScopedClients =
+      selectedYear === 'all'
+        ? clients
+        : clients.filter((c) => (extractRecordYear(c.period) || currentYearStr) === selectedYear);
+
+    yearScopedClients.forEach((c) => {
       const m = getUnpaidMonthsUntilNow(c);
       const total = m.length * (Number(c.price) || 0);
 
@@ -199,7 +213,7 @@ export const BroadcastTab: React.FC<BroadcastTabProps> = ({
           ? unisolirLines.join('\n')
           : '# Belum ada pelanggan lunas untuk dibuka isolirnya.',
     };
-  }, [clients, config.appName, templateFilter]);
+  }, [clients, config.appName, templateFilter, selectedYear]);
 
   const overdueAutoIsolirCandidates = useMemo(() => {
     const todayDay = new Date().getDate();
@@ -501,12 +515,22 @@ export const BroadcastTab: React.FC<BroadcastTabProps> = ({
             Atur template pesan kustom, jalankan antrean kirim WhatsApp bertahap, dan kelola script auto-isolir MikroTik.
           </p>
         </div>
-        <div className="flex items-center gap-2 text-xs theme-text-muted tabular-nums">
-          <span>{unpaidItems.length} menunggak</span>
-          <span aria-hidden="true">·</span>
-          <span>{clients.filter((c) => c.isIsolated).length} terisolir</span>
-          <span aria-hidden="true">·</span>
-          <span>{templates.length} template</span>
+        <div className="flex flex-wrap items-center gap-2.5 text-xs theme-text-muted tabular-nums">
+          {onChangeYear && availableYears.length > 0 && (
+            <YearPeriodSelect
+              selectedYear={selectedYear}
+              availableYears={availableYears}
+              onChangeYear={onChangeYear}
+              variant="inline"
+            />
+          )}
+          <div className="flex items-center gap-2">
+            <span>{unpaidItems.length} menunggak</span>
+            <span aria-hidden="true">·</span>
+            <span>{clients.filter((c) => c.isIsolated).length} terisolir</span>
+            <span aria-hidden="true">·</span>
+            <span>{templates.length} template</span>
+          </div>
         </div>
       </div>
 

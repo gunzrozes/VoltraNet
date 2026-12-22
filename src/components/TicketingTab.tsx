@@ -13,7 +13,8 @@ import {
   X,
 } from 'lucide-react';
 import { ClientRecord, TicketRecord, TicketStatus } from '../types/billing';
-import { formatPhoneID } from '../lib/utils';
+import { extractRecordYear, formatPhoneID } from '../lib/utils';
+import { YearPeriodSelect } from './YearPeriodSelect';
 
 function getTicketPriority(jenis: string): { label: string; className: string } {
   const j = (jenis || '').toLowerCase();
@@ -38,6 +39,9 @@ function getTicketPriority(jenis: string): { label: string; className: string } 
 interface TicketingTabProps {
   clients: ClientRecord[];
   tickets: TicketRecord[];
+  selectedYear?: string;
+  availableYears?: string[];
+  onChangeYear?: (year: string) => void;
   onSaveTicket: (ticket: TicketRecord) => Promise<void> | void;
   notify: (type: 'success' | 'error' | 'info' | 'warning', text: string) => void;
 }
@@ -45,6 +49,9 @@ interface TicketingTabProps {
 export const TicketingTab: React.FC<TicketingTabProps> = ({
   clients,
   tickets,
+  selectedYear = 'all',
+  availableYears = [],
+  onChangeYear,
   onSaveTicket,
   notify,
 }) => {
@@ -60,17 +67,22 @@ export const TicketingTab: React.FC<TicketingTabProps> = ({
   const [editStatus, setEditStatus] = useState<TicketStatus>('Menunggu');
   const [editSolusi, setEditSolusi] = useState('');
 
+  const yearScopedTickets = useMemo(() => {
+    if (selectedYear === 'all') return tickets;
+    return tickets.filter((t) => extractRecordYear(t.tglLapor) === selectedYear);
+  }, [tickets, selectedYear]);
+
   const stats = useMemo(() => {
     return {
-      waiting: tickets.filter((t) => t.status === 'Menunggu').length,
-      process: tickets.filter((t) => t.status === 'Dikerjakan').length,
-      done: tickets.filter((t) => t.status === 'Selesai').length,
+      waiting: yearScopedTickets.filter((t) => t.status === 'Menunggu').length,
+      process: yearScopedTickets.filter((t) => t.status === 'Dikerjakan').length,
+      done: yearScopedTickets.filter((t) => t.status === 'Selesai').length,
     };
-  }, [tickets]);
+  }, [yearScopedTickets]);
 
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return tickets.filter((t) => {
+    return yearScopedTickets.filter((t) => {
       if (filterStatus !== 'Semua' && t.status !== filterStatus) return false;
       if (!q) return true;
       return (
@@ -80,7 +92,7 @@ export const TicketingTab: React.FC<TicketingTabProps> = ({
         t.keterangan.toLowerCase().includes(q)
       );
     });
-  }, [tickets, filterStatus, searchQuery]);
+  }, [yearScopedTickets, filterStatus, searchQuery]);
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -245,7 +257,16 @@ export const TicketingTab: React.FC<TicketingTabProps> = ({
             className="w-full pl-10 pr-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-900 border theme-border text-sm focus:outline-none focus:ring-2 focus:ring-[var(--primary)]"
           />
         </div>
-        <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl overflow-x-auto">
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+          {onChangeYear && availableYears.length > 0 && (
+            <YearPeriodSelect
+              selectedYear={selectedYear}
+              availableYears={availableYears}
+              onChangeYear={onChangeYear}
+              variant="inline"
+            />
+          )}
+          <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl overflow-x-auto">
           {(['Semua', 'Menunggu', 'Dikerjakan', 'Selesai'] as const).map((st) => (
             <button
               key={st}
@@ -260,6 +281,7 @@ export const TicketingTab: React.FC<TicketingTabProps> = ({
               {st}
             </button>
           ))}
+          </div>
         </div>
       </div>
 

@@ -40,6 +40,7 @@ import {
   autoGenerateClientId,
   authorizedFetch,
   calculateProrata,
+  extractRecordYear,
   formatRupiah,
   formatTanggalTampil,
   getJatuhTempoStr,
@@ -47,12 +48,16 @@ import {
 } from '../lib/utils';
 import { InvoiceModal } from './InvoiceModal';
 import { downloadClientInvoicePdf } from '../lib/invoicePdf';
+import { YearPeriodSelect } from './YearPeriodSelect';
 
 interface PelangganTabProps {
   config: AppConfig;
   clients: ClientRecord[];
   sessionToken: string | null;
   portalBaseUrl: string;
+  selectedYear?: string;
+  availableYears?: string[];
+  onChangeYear?: (year: string) => void;
   onSaveClient: (client: ClientRecord) => Promise<void> | void;
   onDeleteClient: (clientId: string) => Promise<void> | void;
   onUpdateConfig?: (updater: Partial<AppConfig> | ((prev: AppConfig) => AppConfig)) => void;
@@ -68,6 +73,9 @@ export const PelangganTab: React.FC<PelangganTabProps> = ({
   clients,
   sessionToken,
   portalBaseUrl,
+  selectedYear = 'all',
+  availableYears = [],
+  onChangeYear,
   onSaveClient,
   onDeleteClient,
   onUpdateConfig,
@@ -105,6 +113,12 @@ export const PelangganTab: React.FC<PelangganTabProps> = ({
   );
 
   const curMonthStr = LIST_BULAN[new Date().getMonth()];
+  const currentYearStr = String(new Date().getFullYear());
+
+  const yearScopedClients = useMemo(() => {
+    if (selectedYear === 'all') return clients;
+    return clients.filter((c) => (extractRecordYear(c.period) || currentYearStr) === selectedYear);
+  }, [clients, selectedYear, currentYearStr]);
 
   // Live KPI metrics
   const kpi = useMemo(() => {
@@ -118,7 +132,7 @@ export const PelangganTab: React.FC<PelangganTabProps> = ({
     let pppoeCount = 0;
     let hotspotCount = 0;
 
-    for (const c of clients) {
+    for (const c of yearScopedClients) {
       const price = Number(c.price) || 0;
       monthlyPotential += price;
       if (c.isOnline) onlineCount++;
@@ -135,7 +149,7 @@ export const PelangganTab: React.FC<PelangganTabProps> = ({
     }
 
     return {
-      totalClients: clients.length,
+      totalClients: yearScopedClients.length,
       monthlyPotential,
       totalDebt,
       onlineCount,
@@ -146,7 +160,7 @@ export const PelangganTab: React.FC<PelangganTabProps> = ({
       pppoeCount,
       hotspotCount,
     };
-  }, [clients, curMonthStr]);
+  }, [yearScopedClients, curMonthStr]);
 
   const handleDirectDownloadPdf = (c: ClientRecord) => {
     try {
@@ -253,7 +267,7 @@ export const PelangganTab: React.FC<PelangganTabProps> = ({
 
   const filteredClients = useMemo(() => {
     const q = search.toLowerCase().trim();
-    return clients.filter((c) => {
+    return yearScopedClients.filter((c) => {
       const matchQuery =
         !q ||
         c.name.toLowerCase().includes(q) ||
@@ -269,7 +283,7 @@ export const PelangganTab: React.FC<PelangganTabProps> = ({
       if (statusFilter === 'Belum Lunas' && unpaid.length === 0) return false;
       return true;
     });
-  }, [clients, search, statusFilter, typeFilter, curMonthStr]);
+  }, [yearScopedClients, search, statusFilter, typeFilter, curMonthStr]);
 
   const openNewModal = () => {
     const defaultPkg = config.packages[0] || {
@@ -287,7 +301,7 @@ export const PelangganTab: React.FC<PelangganTabProps> = ({
     setFormTgl(new Date().toISOString().split('T')[0]);
     setFormPkg(defaultPkg.name);
     setFormPrice(defaultPkg.price);
-    setFormPeriod(String(new Date().getFullYear()));
+    setFormPeriod(selectedYear !== 'all' ? selectedYear : String(new Date().getFullYear()));
     setFormUsedGb(0);
     setFormMaxUp(defaultPkg.maxUpload || '10M');
     setFormMaxDown(defaultPkg.maxDownload || '20M');
@@ -540,6 +554,15 @@ export const PelangganTab: React.FC<PelangganTabProps> = ({
           />
         </div>
         <div className="flex flex-wrap sm:flex-nowrap gap-2 items-center">
+          {onChangeYear && availableYears.length > 0 && (
+            <YearPeriodSelect
+              selectedYear={selectedYear}
+              availableYears={availableYears}
+              onChangeYear={onChangeYear}
+              variant="inline"
+              className="flex-1 min-w-[130px] sm:flex-none justify-between"
+            />
+          )}
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as 'Semua' | 'Lunas' | 'Belum Lunas')}
