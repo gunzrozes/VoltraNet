@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Download, MoreVertical, PlusSquare, Share, Smartphone, WifiOff, X } from 'lucide-react';
+import { Download, MoreVertical, PlusSquare, Share, WifiOff, X } from 'lucide-react';
 import { useOnlineStatus, usePWAInstall } from '../hooks/usePWAInstall';
 import { BrandLogo } from './BrandLogo';
 
@@ -176,14 +176,17 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
   const { isInstallable, isInstalled, isIOS, isAndroid, install } = usePWAInstall();
   const [guideOpen, setGuideOpen] = useState(false);
 
-  if (isInstalled) return null;
+  // Show only when direct 1-click install is ready, or on iOS Safari (which lacks beforeinstallprompt)
+  if (isInstalled || (!isInstallable && !isIOS)) return null;
 
   const handleClick = async () => {
     if (isInstallable) {
       await install();
       return;
     }
-    setGuideOpen(true);
+    if (isIOS) {
+      setGuideOpen(true);
+    }
   };
 
   return (
@@ -203,14 +206,16 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
         <span className={compact ? 'hidden sm:inline' : ''}>Install App</span>
       </button>
 
-      <InstallGuideModal
-        open={guideOpen}
-        isIOS={isIOS}
-        isAndroid={isAndroid}
-        appName={appName}
-        logoUrl={logoUrl}
-        onClose={() => setGuideOpen(false)}
-      />
+      {isIOS && (
+        <InstallGuideModal
+          open={guideOpen}
+          isIOS={isIOS}
+          isAndroid={isAndroid}
+          appName={appName}
+          logoUrl={logoUrl}
+          onClose={() => setGuideOpen(false)}
+        />
+      )}
     </>
   );
 };
@@ -219,121 +224,89 @@ export const PWAInstallPopup: React.FC<{ appName: string; logoUrl?: string }> = 
   appName,
   logoUrl,
 }) => {
-  const { isInstallable, isInstalled, isIOS, isAndroid, isDismissed, install, dismissPopup } =
-    usePWAInstall();
+  const { isInstallable, isInstalled, isDismissed, install, dismissPopup } = usePWAInstall();
   const [visible, setVisible] = useState(false);
-  const [guideOpen, setGuideOpen] = useState(false);
 
   useEffect(() => {
-    if (isInstalled || isDismissed) {
+    if (isInstalled || isDismissed || !isInstallable) {
       setVisible(false);
       return;
     }
-    // Show gently after initial paint so user isn't interrupted mid-login
-    const delay = isInstallable ? 1200 : 2500;
-    const timer = window.setTimeout(() => setVisible(true), delay);
+    // Show only when direct 1-click native install is ready
+    const timer = window.setTimeout(() => setVisible(true), 800);
     return () => window.clearTimeout(timer);
   }, [isInstalled, isDismissed, isInstallable]);
 
-  if (isInstalled) return null;
+  if (isInstalled || !isInstallable || !visible) return null;
 
   const handleInstallNow = async () => {
-    if (isInstallable) {
-      const outcome = await install();
-      if (outcome === 'accepted') {
-        setVisible(false);
-        return;
-      }
-      return;
-    }
-    setGuideOpen(true);
     setVisible(false);
+    await install();
   };
 
   return (
-    <>
-      {visible && !guideOpen && (
-        <div
-          role="dialog"
-          aria-label={`Install ${appName}`}
-          className="fixed z-40 top-[4.5rem] left-3 right-3 lg:top-auto lg:bottom-6 lg:left-6 lg:right-auto lg:w-[340px] max-w-md mx-auto lg:mx-0 rounded-2xl theme-card border theme-border p-4 shadow-2xl"
-        >
-          <div className="flex items-start gap-3">
-            <BrandLogo
-              logoUrl={logoUrl}
+    <div
+      role="dialog"
+      aria-label={`Install ${appName}`}
+      className="fixed z-40 top-[4.5rem] left-3 right-3 lg:top-auto lg:bottom-6 lg:left-6 lg:right-auto lg:w-[340px] max-w-md mx-auto lg:mx-0 rounded-2xl theme-card border theme-border p-4 shadow-2xl"
+    >
+      <div className="flex items-start gap-3">
+        <BrandLogo
+          logoUrl={logoUrl}
+          alt={appName}
+          className="w-11 h-11 rounded-xl"
+          imgClassName="p-0.5 object-contain bg-white border theme-border"
+          fallback={
+            <img
+              src="/pwa-192x192.png"
               alt={appName}
-              className="w-11 h-11 rounded-xl"
-              imgClassName="p-0.5 object-contain bg-white border theme-border"
-              fallback={
-                <img
-                  src="/pwa-192x192.png"
-                  alt={appName}
-                  className="w-11 h-11 rounded-xl border theme-border shrink-0"
-                />
-              }
+              className="w-11 h-11 rounded-xl border theme-border shrink-0"
             />
-            <div className="min-w-0 flex-1">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <h4 className="font-bold text-sm truncate">Install {appName}</h4>
-                  <p className="text-[11px] theme-text-muted leading-snug mt-0.5">
-                    {isInstallable
-                      ? 'Pasang langsung di layar utama untuk akses cepat & mode offline.'
-                      : isIOS
-                      ? 'Tambahkan ke Layar Utama iPhone / iPad agar terbuka layar penuh.'
-                      : 'Pasang aplikasi ke perangkat untuk akses cepat tanpa bilah browser.'}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setVisible(false);
-                    dismissPopup();
-                  }}
-                  aria-label="Tutup pop up install"
-                  className="p-1 rounded-lg theme-text-muted hover:bg-slate-500/10 cursor-pointer shrink-0"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-              <div className="flex items-center gap-2 mt-3">
-                <button
-                  type="button"
-                  onClick={handleInstallNow}
-                  className="flex-1 h-9 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
-                >
-                  {isInstallable ? (
-                    <Download className="w-3.5 h-3.5 shrink-0" />
-                  ) : (
-                    <Smartphone className="w-3.5 h-3.5 shrink-0" />
-                  )}
-                  Install Sekarang
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setVisible(false);
-                    dismissPopup();
-                  }}
-                  className="h-9 px-3 rounded-xl border theme-border text-xs font-semibold theme-text-muted hover:bg-slate-500/10 cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  Nanti
-                </button>
-              </div>
+          }
+        />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <h4 className="font-bold text-sm truncate">Install {appName}</h4>
+              <p className="text-[11px] theme-text-muted leading-snug mt-0.5">
+                Pasang langsung di layar utama untuk akses cepat &amp; mode offline.
+              </p>
             </div>
+            <button
+              type="button"
+              onClick={() => {
+                setVisible(false);
+                dismissPopup();
+              }}
+              aria-label="Tutup pop up install"
+              className="p-1 rounded-lg theme-text-muted hover:bg-slate-500/10 cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="flex items-center gap-2 mt-3">
+            <button
+              type="button"
+              onClick={handleInstallNow}
+              className="flex-1 h-9 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
+            >
+              <Download className="w-3.5 h-3.5 shrink-0" />
+              Install Sekarang
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setVisible(false);
+                dismissPopup();
+              }}
+              className="h-9 px-3 rounded-xl border theme-border text-xs font-semibold theme-text-muted hover:bg-slate-500/10 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              Nanti
+            </button>
           </div>
         </div>
-      )}
-
-      <InstallGuideModal
-        open={guideOpen}
-        isIOS={isIOS}
-        isAndroid={isAndroid}
-        appName={appName}
-        logoUrl={logoUrl}
-        onClose={() => setGuideOpen(false)}
-      />
-    </>
+      </div>
+    </div>
   );
 };
 

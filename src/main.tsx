@@ -1,7 +1,10 @@
 import {createRoot} from 'react-dom/client';
 import {registerSW} from 'virtual:pwa-register';
+import {initPWAInstallCapture} from './hooks/usePWAInstall';
 import App from './App.tsx';
 import './index.css';
+
+initPWAInstallCapture();
 
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   registerSW({
