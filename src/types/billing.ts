@@ -97,6 +97,7 @@ export interface TelegramSettings {
 export interface AppConfig {
   appName: string;
   logoUrl: string;
+  publicLogoUrl?: string;
   theme: ThemeName;
   autoDarkMode: boolean;
   autoBackupInterval: BackupInterval;
@@ -230,6 +231,46 @@ export interface ToastMessage {
   id: string;
   type: 'success' | 'error' | 'info' | 'warning';
   text: string;
+}
+
+export type PaymentProofStatus = 'Menunggu' | 'Disetujui' | 'Ditolak';
+export type PaymentProofMethod = 'QRIS' | 'Transfer Bank' | 'E-Wallet' | 'Tunai';
+
+export interface PaymentProofRecord {
+  proofId: string;
+  ownerId: string;
+  clientId: string;
+  clientName: string;
+  months: string[];
+  amount: number;
+  method: PaymentProofMethod;
+  senderName: string;
+  note: string;
+  proofImage: string;
+  status: PaymentProofStatus;
+  adminNote?: string;
+  createdAtLabel: string;
+  reviewedAtLabel?: string;
+}
+
+export type AuditLogType =
+  | 'client'
+  | 'payment'
+  | 'proof'
+  | 'isolir'
+  | 'ticket'
+  | 'finance'
+  | 'config';
+
+export interface AuditLogRecord {
+  id: string;
+  ownerId: string;
+  type: AuditLogType;
+  title: string;
+  detail: string;
+  actor: string;
+  createdAtMs: number;
+  createdAtLabel: string;
 }
 
 export const DEFAULT_CONFIG: AppConfig = {

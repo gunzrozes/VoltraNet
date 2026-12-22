@@ -7,13 +7,21 @@ import {
   Bell,
   CheckCircle2,
   Clock,
+  Cloud,
   Headset,
   History,
+  ReceiptText,
   Trash2,
   WifiOff,
   X,
 } from 'lucide-react';
-import { ClientRecord, MikroTikTelemetry, TabId, TicketRecord } from '../types/billing';
+import {
+  AuditLogRecord,
+  ClientRecord,
+  MikroTikTelemetry,
+  TabId,
+  TicketRecord,
+} from '../types/billing';
 import {
   ActivityEntry,
   clearActivityLog,
@@ -27,6 +35,9 @@ interface NotificationCenterProps {
   clients: ClientRecord[];
   tickets: TicketRecord[];
   telemetry: MikroTikTelemetry;
+  auditLogs?: AuditLogRecord[];
+  pendingProofsCount?: number;
+  onClearCloudAudit?: () => Promise<void>;
   onNavigateTab: (tab: TabId) => void;
 }
 
@@ -44,6 +55,9 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
   clients,
   tickets,
   telemetry,
+  auditLogs = [],
+  pendingProofsCount = 0,
+  onClearCloudAudit,
   onNavigateTab,
 }) => {
   const [open, setOpen] = useState(false);
@@ -78,6 +92,18 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
   const alerts = useMemo<AlertItem[]>(() => {
     const list: AlertItem[] = [];
     const routerOnline = Boolean(telemetry.isConnected && telemetry.source !== 'standby');
+
+    if (pendingProofsCount > 0) {
+      list.push({
+        id: 'alert-proofs-pending',
+        tone: 'rose',
+        title: `${pendingProofsCount} Bukti Bayar Menunggu`,
+        desc: 'Pelanggan mengirim bukti transfer dari portal. Verifikasi untuk melunasi & buka isolir.',
+        actionLabel: 'Verifikasi',
+        targetTab: 'broadcast',
+        icon: <ReceiptText className="w-4 h-4 text-rose-500" />,
+      });
+    }
 
     const pendingTickets = tickets.filter((t) => t.status === 'Menunggu');
     if (pendingTickets.length > 0) {
@@ -137,7 +163,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
     }
 
     return list;
-  }, [clients, tickets, telemetry.isConnected, telemetry.source]);
+  }, [clients, tickets, pendingProofsCount, telemetry.isConnected, telemetry.source]);
 
   const badgeCount = alerts.length;
 
@@ -249,12 +275,50 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                       </div>
                     ))
                   )
+                ) : auditLogs.length > 0 ? (
+                  <>
+                    <div className="flex items-center justify-between px-1 pb-1">
+                      <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 inline-flex items-center gap-1">
+                        <Cloud className="w-3 h-3" /> Tersinkron Cloud ({auditLogs.length})
+                      </span>
+                      {onClearCloudAudit && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void onClearCloudAudit();
+                            clearActivityLog();
+                          }}
+                          className="text-[10px] font-bold theme-text-muted hover:text-rose-500 inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" /> Bersihkan Log
+                        </button>
+                      )}
+                    </div>
+                    {auditLogs.map((h) => (
+                      <div
+                        key={h.id}
+                        className="p-2.5 rounded-xl border theme-border bg-slate-50/60 dark:bg-slate-900/40 flex items-start justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold truncate">{h.title}</p>
+                          {(h.detail || h.actor) && (
+                            <p className="text-[11px] theme-text-muted truncate">
+                              {h.detail || h.actor}
+                            </p>
+                          )}
+                        </div>
+                        <span className="text-[10px] font-mono theme-text-muted whitespace-nowrap shrink-0">
+                          {formatRelativeTimeID(h.createdAtMs || Date.now())}
+                        </span>
+                      </div>
+                    ))}
+                  </>
                 ) : history.length === 0 ? (
                   <div className="py-10 text-center space-y-1.5">
                     <Clock className="w-7 h-7 mx-auto theme-text-muted opacity-50" />
                     <p className="text-xs font-bold theme-text-muted">Belum ada riwayat aktivitas</p>
                     <p className="text-[11px] theme-text-muted">
-                      Perubahan data pelanggan, tiket, dan pengeluaran akan tercatat di sini.
+                      Perubahan data pelanggan, bukti bayar, isolir, tiket, dan pengeluaran akan tercatat di cloud.
                     </p>
                   </div>
                 ) : (

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import {
   BarChart3,
@@ -106,20 +106,52 @@ function computeSheetsSnapshotHash(data: SheetSyncPayload): string {
 import { useWorkspaceSync } from './hooks/useWorkspaceSync';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoginView } from './components/LoginView';
-import { DashboardTab } from './components/DashboardTab';
-import { PelangganTab } from './components/PelangganTab';
-import { BroadcastTab } from './components/BroadcastTab';
-import { TicketingTab } from './components/TicketingTab';
-import { LaporanTab } from './components/LaporanTab';
-import { BrosurTab } from './components/BrosurTab';
-import { PengaturanTab } from './components/PengaturanTab';
-import { PublicPortalView } from './components/PublicPortalView';
 import { AiAssistantDrawer } from './components/AiAssistantDrawer';
 import { OfflineIndicator, PWAInstallButton, PWAInstallPopup } from './components/PWAInstallPrompt';
 import { CommandPalette } from './components/CommandPalette';
 import { NotificationCenter } from './components/NotificationCenter';
 import { InteractiveParticleBackground } from './components/InteractiveParticleBackground';
 import { logActivity } from './lib/activityLog';
+
+const DashboardTab = lazy(() =>
+  import('./components/DashboardTab').then((m) => ({ default: m.DashboardTab }))
+);
+const PelangganTab = lazy(() =>
+  import('./components/PelangganTab').then((m) => ({ default: m.PelangganTab }))
+);
+const BroadcastTab = lazy(() =>
+  import('./components/BroadcastTab').then((m) => ({ default: m.BroadcastTab }))
+);
+const TicketingTab = lazy(() =>
+  import('./components/TicketingTab').then((m) => ({ default: m.TicketingTab }))
+);
+const LaporanTab = lazy(() =>
+  import('./components/LaporanTab').then((m) => ({ default: m.LaporanTab }))
+);
+const BrosurTab = lazy(() =>
+  import('./components/BrosurTab').then((m) => ({ default: m.BrosurTab }))
+);
+const PengaturanTab = lazy(() =>
+  import('./components/PengaturanTab').then((m) => ({ default: m.PengaturanTab }))
+);
+const PublicPortalView = lazy(() =>
+  import('./components/PublicPortalView').then((m) => ({ default: m.PublicPortalView }))
+);
+
+const TabLoadingFallback: React.FC = () => (
+  <div className="space-y-4 py-6 animate-pulse">
+    <div className="h-8 w-56 rounded-xl bg-slate-200/70 dark:bg-slate-800/70" />
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {[0, 1, 2, 3].map((k) => (
+        <div
+          key={k}
+          className="h-24 rounded-2xl border theme-border bg-slate-100/80 dark:bg-slate-900/60"
+        />
+      ))}
+    </div>
+    <div className="h-64 rounded-2xl border theme-border bg-slate-100/60 dark:bg-slate-900/40" />
+  </div>
+);
 
 const PAGE_TRANSITION_VARIANTS = {
   enter: (direction: 1 | -1) => ({
@@ -240,6 +272,8 @@ function MainApplication() {
     odps,
     gisClients,
     backups,
+    auditLogs,
+    paymentProofs,
     updateConfig,
     saveClient,
     deleteClient,
@@ -254,6 +288,10 @@ function MainApplication() {
     restoreCloudBackup,
     deleteCloudBackup,
     seedDemoDataToCloud,
+    logCloudAudit,
+    clearCloudAuditLogs,
+    reviewPaymentProof,
+    deletePaymentProof,
   } = useWorkspaceSync(sessionToken, notify);
 
   const isAuthenticated = Boolean(firebaseUser || sessionToken);
@@ -320,45 +358,51 @@ function MainApplication() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isAuthenticated, portalMode]);
 
-  // Logged wrappers so real changes appear in NotificationCenter activity history
+  // Logged wrappers so real changes appear in NotificationCenter (local + cloud audit log)
   const loggedSaveClient = useCallback(
     async (c: ClientRecord) => {
       await saveClient(c);
       logActivity('client', `Pelanggan disimpan: ${c.name}`, `${c.id} · ${c.package}`);
+      void logCloudAudit('client', `Pelanggan disimpan: ${c.name}`, `${c.id} · ${c.package}`);
     },
-    [saveClient]
+    [saveClient, logCloudAudit]
   );
 
   const loggedDeleteClient = useCallback(
     async (id: string) => {
       await deleteClient(id);
       logActivity('client', `Pelanggan dihapus`, `ID: ${id}`);
+      void logCloudAudit('client', `Pelanggan dihapus`, `ID: ${id}`);
     },
-    [deleteClient]
+    [deleteClient, logCloudAudit]
   );
 
   const loggedSaveTicket = useCallback(
     async (t: TicketRecord) => {
       await saveTicket(t);
       logActivity('ticket', `Tiket ${t.status}: ${t.ticketId}`, `${t.clientName} · ${t.jenisKeluhan}`);
+      void logCloudAudit('ticket', `Tiket ${t.status}: ${t.ticketId}`, `${t.clientName} · ${t.jenisKeluhan}`);
     },
-    [saveTicket]
+    [saveTicket, logCloudAudit]
   );
 
   const loggedSaveExpense = useCallback(
     async (exp: ExpenseRecord) => {
       await saveExpense(exp);
-      logActivity('finance', `Pengeluaran dicatat`, `${exp.desc} (-Rp ${Number(exp.amount || 0).toLocaleString('id-ID')})`);
+      const detail = `${exp.desc} (-Rp ${Number(exp.amount || 0).toLocaleString('id-ID')})`;
+      logActivity('finance', `Pengeluaran dicatat`, detail);
+      void logCloudAudit('finance', `Pengeluaran dicatat`, detail);
     },
-    [saveExpense]
+    [saveExpense, logCloudAudit]
   );
 
   const loggedDeleteExpense = useCallback(
     async (id: string) => {
       await deleteExpense(id);
       logActivity('finance', `Pengeluaran dihapus`, `ID: ${id}`);
+      void logCloudAudit('finance', `Pengeluaran dihapus`, `ID: ${id}`);
     },
-    [deleteExpense]
+    [deleteExpense, logCloudAudit]
   );
 
   const switchTab = useCallback(
@@ -1104,20 +1148,30 @@ function MainApplication() {
     return (
       <>
         {toastOverlay}
-        <PublicPortalView
-          initialClientId={portalClientId}
-          config={config}
-          clients={clients}
-          tickets={tickets}
-          onSaveLocalTicket={saveTicket}
-          onExitPortal={() => {
-            setPortalMode(false);
-            if (window.location.search) {
-              window.history.replaceState({}, '', window.location.pathname);
-            }
-          }}
-          notify={notify}
-        />
+        <Suspense
+          fallback={
+            <div className="min-h-screen bg-sky-50 flex items-center justify-center text-slate-700">
+              <div className="flex items-center gap-2.5 text-sm font-bold animate-pulse">
+                <Wifi className="w-5 h-5 text-blue-600" /> Memuat portal pelanggan...
+              </div>
+            </div>
+          }
+        >
+          <PublicPortalView
+            initialClientId={portalClientId}
+            config={config}
+            clients={clients}
+            tickets={tickets}
+            onSaveLocalTicket={saveTicket}
+            onExitPortal={() => {
+              setPortalMode(false);
+              if (window.location.search) {
+                window.history.replaceState({}, '', window.location.pathname);
+              }
+            }}
+            notify={notify}
+          />
+        </Suspense>
       </>
     );
   }
@@ -1152,6 +1206,7 @@ function MainApplication() {
 
   const currentTabMeta = TAB_ORDER.find((t) => t.id === activeTab) || TAB_ORDER[0];
   const openTicketsCount = tickets.filter((t) => t.status !== 'Selesai').length;
+  const pendingProofsCount = paymentProofs.filter((p) => p.status === 'Menunggu').length;
 
   return (
     <div
@@ -1228,6 +1283,15 @@ function MainApplication() {
                 )}
                 <span className="shrink-0 relative z-10">{tab.icon}</span>
                 {!sidebarCollapsed && <span className="truncate relative z-10">{tab.label}</span>}
+                {tab.id === 'broadcast' && pendingProofsCount > 0 && (
+                  <span
+                    className={`relative z-10 ${
+                      sidebarCollapsed ? 'absolute top-1.5 right-1.5 w-2 h-2 p-0' : 'ml-auto px-2 py-0.5'
+                    } rounded-full bg-emerald-500 text-white text-[10px] font-black tabular-nums`}
+                  >
+                    {sidebarCollapsed ? '' : pendingProofsCount}
+                  </span>
+                )}
                 {tab.id === 'ticketing' && openTicketsCount > 0 && (
                   <span
                     className={`relative z-10 ${
@@ -1322,6 +1386,11 @@ function MainApplication() {
                     >
                       <span className="shrink-0">{tab.icon}</span>
                       <span className="truncate">{tab.label}</span>
+                      {tab.id === 'broadcast' && pendingProofsCount > 0 && (
+                        <span className="ml-auto px-2 py-0.5 rounded-full bg-emerald-500 text-white text-[10px] font-black tabular-nums">
+                          {pendingProofsCount}
+                        </span>
+                      )}
                       {tab.id === 'ticketing' && openTicketsCount > 0 && (
                         <span className="ml-auto px-2 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-black tabular-nums">
                           {openTicketsCount}
@@ -1443,6 +1512,9 @@ function MainApplication() {
               clients={clients}
               tickets={tickets}
               telemetry={telemetry}
+              auditLogs={auditLogs}
+              pendingProofsCount={pendingProofsCount}
+              onClearCloudAudit={clearCloudAuditLogs}
               onNavigateTab={switchTab}
             />
 
@@ -1487,111 +1559,117 @@ function MainApplication() {
               exit="exit"
               className="will-change-transform"
             >
-              {activeTab === 'dashboard' && (
-                <DashboardTab
-                  config={config}
-                  clients={clients}
-                  tickets={tickets}
-                  odps={odps}
-                  gisClients={gisClients}
-                  telemetry={telemetry}
-                  trafficHistory={trafficHistory}
-                  sessionToken={sessionToken}
-                  portalUrl={`${portalBaseUrl}?portal=client`}
-                  onRefresh={refreshTelemetry}
-                  onSaveClient={loggedSaveClient}
-                  onSaveOdp={saveOdp}
-                  onDeleteOdp={deleteOdp}
-                  onSaveGisClient={saveGisClient}
-                  onDeleteGisClient={deleteGisClient}
-                  onNavigateTab={switchTab}
-                  notify={notify}
-                />
-              )}
+              <Suspense fallback={<TabLoadingFallback />}>
+                {activeTab === 'dashboard' && (
+                  <DashboardTab
+                    config={config}
+                    clients={clients}
+                    tickets={tickets}
+                    odps={odps}
+                    gisClients={gisClients}
+                    telemetry={telemetry}
+                    trafficHistory={trafficHistory}
+                    sessionToken={sessionToken}
+                    portalUrl={`${portalBaseUrl}?portal=client`}
+                    onRefresh={refreshTelemetry}
+                    onSaveClient={loggedSaveClient}
+                    onSaveOdp={saveOdp}
+                    onDeleteOdp={deleteOdp}
+                    onSaveGisClient={saveGisClient}
+                    onDeleteGisClient={deleteGisClient}
+                    onNavigateTab={switchTab}
+                    notify={notify}
+                  />
+                )}
 
-              {activeTab === 'pelanggan' && (
-                <PelangganTab
-                  config={config}
-                  clients={clients}
-                  sessionToken={sessionToken}
-                  portalBaseUrl={portalBaseUrl}
-                  onSaveClient={loggedSaveClient}
-                  onDeleteClient={loggedDeleteClient}
-                  onUpdateConfig={updateConfig}
-                  notify={notify}
-                />
-              )}
+                {activeTab === 'pelanggan' && (
+                  <PelangganTab
+                    config={config}
+                    clients={clients}
+                    sessionToken={sessionToken}
+                    portalBaseUrl={portalBaseUrl}
+                    onSaveClient={loggedSaveClient}
+                    onDeleteClient={loggedDeleteClient}
+                    onUpdateConfig={updateConfig}
+                    notify={notify}
+                  />
+                )}
 
-              {activeTab === 'broadcast' && (
-                <BroadcastTab
-                  config={config}
-                  clients={clients}
-                  sessionToken={sessionToken}
-                  portalBaseUrl={portalBaseUrl}
-                  onSaveClient={loggedSaveClient}
-                  notify={notify}
-                />
-              )}
+                {activeTab === 'broadcast' && (
+                  <BroadcastTab
+                    config={config}
+                    clients={clients}
+                    sessionToken={sessionToken}
+                    portalBaseUrl={portalBaseUrl}
+                    paymentProofs={paymentProofs}
+                    onSaveClient={loggedSaveClient}
+                    onReviewProof={reviewPaymentProof}
+                    onDeleteProof={deletePaymentProof}
+                    onLogAudit={logCloudAudit}
+                    notify={notify}
+                  />
+                )}
 
-              {activeTab === 'ticketing' && (
-                <TicketingTab
-                  clients={clients}
-                  tickets={tickets}
-                  onSaveTicket={loggedSaveTicket}
-                  notify={notify}
-                />
-              )}
+                {activeTab === 'ticketing' && (
+                  <TicketingTab
+                    clients={clients}
+                    tickets={tickets}
+                    onSaveTicket={loggedSaveTicket}
+                    notify={notify}
+                  />
+                )}
 
-              {activeTab === 'laporan' && (
-                <LaporanTab
-                  clients={clients}
-                  expenses={expenses}
-                  onSaveExpense={loggedSaveExpense}
-                  onDeleteExpense={loggedDeleteExpense}
-                  notify={notify}
-                />
-              )}
+                {activeTab === 'laporan' && (
+                  <LaporanTab
+                    clients={clients}
+                    expenses={expenses}
+                    onSaveExpense={loggedSaveExpense}
+                    onDeleteExpense={loggedDeleteExpense}
+                    notify={notify}
+                  />
+                )}
 
-              {activeTab === 'brosur' && (
-                <BrosurTab config={config} sessionToken={sessionToken} notify={notify} />
-              )}
+                {activeTab === 'brosur' && (
+                  <BrosurTab config={config} sessionToken={sessionToken} notify={notify} />
+                )}
 
-              {activeTab === 'pengaturan' && (
-                <PengaturanTab
-                  config={config}
-                  clients={clients}
-                  tickets={tickets}
-                  expenses={expenses}
-                  odps={odps}
-                  gisClients={gisClients}
-                  backups={backups}
-                  firebaseUser={firebaseUser}
-                  sessionToken={sessionToken}
-                  isDarkActive={isDarkActive}
-                  onToggleManualDark={handleToggleDark}
-                  onUpdateConfig={updateConfig}
-                  onCreateCloudBackup={createCloudBackup}
-                  onRestoreCloudBackup={restoreCloudBackup}
-                  onDeleteCloudBackup={deleteCloudBackup}
-                  onSeedDemoToCloud={seedDemoDataToCloud}
-                  onImportJsonWorkspace={handleImportJsonWorkspace}
-                  sheetsProps={{
-                    connectedEmail: sheetsEmail,
-                    isConnected: Boolean(sheetsToken),
-                    syncConfig: sheetsConfig,
-                    syncing: sheetsSyncing,
-                    errorMsg: sheetsError,
-                    onConnect: handleConnectSheets,
-                    onDisconnect: handleDisconnectSheets,
-                    onCreateSpreadsheet: handleCreateSpreadsheet,
-                    onLinkSpreadsheet: handleLinkSpreadsheet,
-                    onToggleAutoSync: handleToggleSheetsAutoSync,
-                    onPushNow: handlePushSheetsNow,
-                    onPullNow: handlePullSheetsNow,
-                  }}
-                  notify={notify}
-                />
-              )}
+                {activeTab === 'pengaturan' && (
+                  <PengaturanTab
+                    config={config}
+                    clients={clients}
+                    tickets={tickets}
+                    expenses={expenses}
+                    odps={odps}
+                    gisClients={gisClients}
+                    backups={backups}
+                    firebaseUser={firebaseUser}
+                    sessionToken={sessionToken}
+                    isDarkActive={isDarkActive}
+                    onToggleManualDark={handleToggleDark}
+                    onUpdateConfig={updateConfig}
+                    onCreateCloudBackup={createCloudBackup}
+                    onRestoreCloudBackup={restoreCloudBackup}
+                    onDeleteCloudBackup={deleteCloudBackup}
+                    onSeedDemoToCloud={seedDemoDataToCloud}
+                    onImportJsonWorkspace={handleImportJsonWorkspace}
+                    sheetsProps={{
+                      connectedEmail: sheetsEmail,
+                      isConnected: Boolean(sheetsToken),
+                      syncConfig: sheetsConfig,
+                      syncing: sheetsSyncing,
+                      errorMsg: sheetsError,
+                      onConnect: handleConnectSheets,
+                      onDisconnect: handleDisconnectSheets,
+                      onCreateSpreadsheet: handleCreateSpreadsheet,
+                      onLinkSpreadsheet: handleLinkSpreadsheet,
+                      onToggleAutoSync: handleToggleSheetsAutoSync,
+                      onPushNow: handlePushSheetsNow,
+                      onPullNow: handlePullSheetsNow,
+                    }}
+                    notify={notify}
+                  />
+                )}
+              </Suspense>
             </motion.div>
           </AnimatePresence>
         </main>
@@ -1625,6 +1703,11 @@ function MainApplication() {
                 )}
                 <span className="shrink-0 relative z-10">{tab.icon}</span>
                 <span className="truncate max-w-full leading-none relative z-10">{tab.shortLabel}</span>
+                {tab.id === 'broadcast' && pendingProofsCount > 0 && (
+                  <span className="absolute top-1.5 right-2 min-w-[16px] h-4 px-1 rounded-full bg-emerald-500 text-white text-[9px] font-black flex items-center justify-center tabular-nums z-10">
+                    {pendingProofsCount}
+                  </span>
+                )}
                 {tab.id === 'ticketing' && openTicketsCount > 0 && (
                   <span className="absolute top-1.5 right-2 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center tabular-nums z-10">
                     {openTicketsCount}

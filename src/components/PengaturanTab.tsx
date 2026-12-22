@@ -55,6 +55,7 @@ import {
   isWebAuthnSupported,
 } from '../lib/firebase';
 import { authorizedFetch, compressImageToDataUrl, formatRupiah } from '../lib/utils';
+import { manualClearCacheAndUpdate } from '../lib/autoUpdater';
 import { convertStaticQrisToDynamic, validateStaticQris } from '../lib/invoicePdf';
 import {
   buildPushAgentBody,
@@ -129,12 +130,17 @@ export const PengaturanTab: React.FC<PengaturanTabProps> = ({
   // Local controlled drafts for explicit Save buttons
   const [appName, setAppName] = useState(config.appName);
   const [logoUrl, setLogoUrl] = useState(config.logoUrl);
+  const [publicLogoUrl, setPublicLogoUrl] = useState(config.publicLogoUrl || '');
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const logoInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setLogoUrl(config.logoUrl);
   }, [config.logoUrl]);
+
+  useEffect(() => {
+    setPublicLogoUrl(config.publicLogoUrl || '');
+  }, [config.publicLogoUrl]);
 
   useEffect(() => {
     setAppName(config.appName);
@@ -343,7 +349,16 @@ export const PengaturanTab: React.FC<PengaturanTabProps> = ({
       notify('error', 'Nama aplikasi tidak boleh kosong.');
       return;
     }
-    onUpdateConfig({ appName: appName.trim(), logoUrl });
+    const trimmedPublicLogo = publicLogoUrl.trim();
+    if (trimmedPublicLogo && !trimmedPublicLogo.startsWith('https://')) {
+      notify('error', 'URL Logo Publik harus diawali https:// (atau kosongkan).');
+      return;
+    }
+    onUpdateConfig({
+      appName: appName.trim(),
+      logoUrl,
+      publicLogoUrl: trimmedPublicLogo,
+    });
     notify('success', 'Identitas bisnis disimpan & disinkronkan.');
   };
 
@@ -809,6 +824,22 @@ export const PengaturanTab: React.FC<PengaturanTabProps> = ({
                 </p>
               </div>
             </div>
+          </div>
+          <div>
+            <label className="block text-[11px] font-bold uppercase theme-text-muted mb-1">
+              URL Logo Publik HTTPS (opsional)
+            </label>
+            <input
+              type="url"
+              value={publicLogoUrl}
+              onChange={(e) => setPublicLogoUrl(e.target.value)}
+              placeholder="https://domain-anda.com/logo.png"
+              maxLength={500}
+              className="w-full p-2.5 border theme-border rounded-xl bg-slate-100 dark:bg-slate-900 text-xs focus:outline-none"
+            />
+            <p className="text-[10px] theme-text-muted mt-1 leading-tight">
+              Agar logo bisnis ikut tampil saat pelanggan membuka halaman tagihan publik di HP lain.
+            </p>
           </div>
           <button
             type="button"
@@ -1990,6 +2021,22 @@ export const PengaturanTab: React.FC<PengaturanTabProps> = ({
               className="bg-amber-500 hover:bg-amber-600 text-white font-bold px-4 py-2 rounded-xl text-xs flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
             >
               <Upload className="w-3.5 h-3.5" /> Restore JSON
+            </button>
+          </div>
+
+          <div className="pt-2 border-t theme-border flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <p className="text-[11px] theme-text-muted">
+              Bersihkan cache aset &amp; paksa pembaruan aplikasi tanpa menghapus sesi login.
+            </p>
+            <button
+              type="button"
+              onClick={async () => {
+                notify('info', 'Membersihkan cache & memeriksa pembaruan terbaru...');
+                await manualClearCacheAndUpdate();
+              }}
+              className="px-3.5 py-2 rounded-xl border theme-border hover:bg-slate-500/10 text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer shrink-0"
+            >
+              <RefreshCw className="w-3.5 h-3.5 text-blue-500" /> Cek Update &amp; Bersihkan Cache
             </button>
           </div>
         </div>

@@ -20,21 +20,36 @@ import {
   AppConfig,
   ClientRecord,
   DEFAULT_WA_TEMPLATES,
+  PaymentProofRecord,
   WaTemplate,
 } from '../types/billing';
 import {
   authorizedFetch,
   formatPhoneID,
   formatRupiah,
+  getJatuhTempoStr,
   getUnpaidMonthsUntilNow,
 } from '../lib/utils';
+import { PaymentProofQueue } from './PaymentProofQueue';
 
 interface BroadcastTabProps {
   config: AppConfig;
   clients: ClientRecord[];
   sessionToken: string | null;
   portalBaseUrl: string;
+  paymentProofs?: PaymentProofRecord[];
   onSaveClient: (client: ClientRecord) => Promise<void> | void;
+  onReviewProof?: (
+    proofId: string,
+    status: 'Disetujui' | 'Ditolak',
+    adminNote?: string
+  ) => Promise<void>;
+  onDeleteProof?: (proofId: string) => Promise<void>;
+  onLogAudit?: (
+    type: 'proof' | 'payment' | 'isolir',
+    title: string,
+    detail?: string
+  ) => Promise<void>;
   notify: (type: 'success' | 'error' | 'info' | 'warning', text: string) => void;
 }
 
@@ -66,12 +81,16 @@ export const BroadcastTab: React.FC<BroadcastTabProps> = ({
   clients,
   sessionToken,
   portalBaseUrl,
+  paymentProofs = [],
   onSaveClient,
+  onReviewProof,
+  onDeleteProof,
+  onLogAudit,
   notify,
 }) => {
   const [executing, setExecuting] = useState(false);
-  const [confirmBatch, setConfirmBatch] = useState<'ISOLIR' | 'UNISOLIR' | null>(null);
-  const [batchResult, setBatchResult] = useState<{ mode: 'ISOLIR' | 'UNISOLIR'; count: number; items: string[] } | null>(null);
+  const [confirmBatch, setConfirmBatch] = useState<'ISOLIR' | 'UNISOLIR' | 'OVERDUE' | null>(null);
+  const [batchResult, setBatchResult] = useState<{ mode: 'ISOLIR' | 'UNISOLIR' | 'OVERDUE'; count: number; items: string[] } | null>(null);
 
   // WA Templates state persisted in localStorage
   const [templates, setTemplates] = useState<WaTemplate[]>(() => {
@@ -181,6 +200,15 @@ export const BroadcastTab: React.FC<BroadcastTabProps> = ({
           : '# Belum ada pelanggan lunas untuk dibuka isolirnya.',
     };
   }, [clients, config.appName, templateFilter]);
+
+  const overdueAutoIsolirCandidates = useMemo(() => {
+    const todayDay = new Date().getDate();
+    return unpaidItems.filter(({ client, months }) => {
+      if (client.isIsolated) return false;
+      const dueDay = parseInt(getJatuhTempoStr(client.tglPasang), 10) || 5;
+      return months.length >= 2 || todayDay > dueDay;
+    });
+  }, [unpaidItems]);
 
   const buildMessage = (
     tplBody: string,
@@ -293,9 +321,9 @@ export const BroadcastTab: React.FC<BroadcastTabProps> = ({
       notify('error', 'Nomor WhatsApp pelanggan tidak valid.');
       return;
     }
-    const url = `https://api.whatsapp.com/send?phone=${formatPhoneID(
+    const url = `https://wa.me/${formatPhoneID(
       currentQueueRecipient.client.wa
-    )}&text=${encodeURIComponent(queueDraftMsg)}`;
+    )}?text=${encodeURIComponent(queueDraftMsg)}`;
     const a = document.createElement('a');
     a.href = url;
     a.target = '_blank';
@@ -378,16 +406,20 @@ export const BroadcastTab: React.FC<BroadcastTabProps> = ({
     notify('success', 'Daftar rincian broadcast disalin.');
   };
 
-  const executeBatchMikrotik = async (mode: 'ISOLIR' | 'UNISOLIR') => {
+  const executeBatchMikrotik = async (mode: 'ISOLIR' | 'UNISOLIR' | 'OVERDUE') => {
     const targets =
-      mode === 'ISOLIR'
+      mode === 'OVERDUE'
+        ? overdueAutoIsolirCandidates.map((i) => i.client)
+        : mode === 'ISOLIR'
         ? unpaidItems.map((i) => i.client)
         : clients.filter((c) => getUnpaidMonthsUntilNow(c).length === 0 && c.isIsolated);
 
     if (targets.length === 0) {
       notify(
         'info',
-        mode === 'ISOLIR'
+        mode === 'OVERDUE'
+          ? 'Tidak ada kandidat lewat jatuh tempo untuk diisolir.'
+          : mode === 'ISOLIR'
           ? 'Tidak ada klien menunggak untuk diisolir.'
           : 'Tidak ada klien terisolir yang sudah lunas.'
       );
@@ -399,12 +431,15 @@ export const BroadcastTab: React.FC<BroadcastTabProps> = ({
       setConfirmBatch(mode);
       notify(
         'warning',
-        `Klik "Konfirmasi ${mode}" sekali lagi untuk memproses ${targets.length} pelanggan via MikroTik API.`
+        `Klik konfirmasi sekali lagi untuk memproses ${targets.length} pelanggan (${
+          mode === 'OVERDUE' ? 'Isolir Lewat Tempo' : mode
+        }).`
       );
       window.setTimeout(() => setConfirmBatch((prev) => (prev === mode ? null : prev)), 5000);
       return;
     }
 
+    const actionTarget = mode === 'UNISOLIR' ? 'UNISOLIR' : 'ISOLIR';
     setConfirmBatch(null);
     setExecuting(true);
     const processed: string[] = [];
@@ -417,18 +452,30 @@ export const BroadcastTab: React.FC<BroadcastTabProps> = ({
             clientId: c.id,
             tipeAkun: c.tipeAkun,
             ipOrUser: c.ip,
-            actionTarget: mode,
+            actionTarget,
           }),
         });
         await onSaveClient({
           ...c,
-          isIsolated: mode === 'ISOLIR',
-          isOnline: mode !== 'ISOLIR',
+          isIsolated: actionTarget === 'ISOLIR',
+          isOnline: actionTarget !== 'ISOLIR',
         });
         processed.push(c.name);
       }
       setBatchResult({ mode, count: processed.length, items: processed });
-      notify('success', `${processed.length} klien berhasil diproses (${mode}) via MikroTik API.`);
+      if (onLogAudit) {
+        await onLogAudit(
+          'isolir',
+          actionTarget === 'ISOLIR'
+            ? `Auto-isolir batch (${processed.length} klien)`
+            : `Buka isolir batch (${processed.length} klien)`,
+          processed.slice(0, 6).join(', ')
+        );
+      }
+      notify(
+        'success',
+        `${processed.length} klien berhasil diproses (${actionTarget}) via MikroTik API.`
+      );
     } catch (err) {
       notify('error', err instanceof Error ? err.message : 'Gagal eksekusi batch MikroTik.');
     } finally {
@@ -462,6 +509,58 @@ export const BroadcastTab: React.FC<BroadcastTabProps> = ({
           <span>{templates.length} template</span>
         </div>
       </div>
+
+      {/* Antrean Verifikasi Bukti Pembayaran dari Portal Pelanggan */}
+      {onReviewProof && onDeleteProof && onLogAudit && (
+        <PaymentProofQueue
+          config={config}
+          clients={clients}
+          proofs={paymentProofs}
+          sessionToken={sessionToken}
+          portalBaseUrl={portalBaseUrl}
+          onSaveClient={onSaveClient}
+          onReviewProof={onReviewProof}
+          onDeleteProof={onDeleteProof}
+          onLogAudit={onLogAudit}
+          notify={notify}
+        />
+      )}
+
+      {/* Kandidat Auto-Isolir Lewat Jatuh Tempo */}
+      {overdueAutoIsolirCandidates.length > 0 && (
+        <div className="theme-card border border-amber-500/35 bg-amber-500/5 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-0.5 min-w-0">
+            <p className="text-sm font-extrabold text-amber-700 dark:text-amber-300 flex items-center gap-2">
+              <Ban className="w-4 h-4 shrink-0" />
+              {overdueAutoIsolirCandidates.length} Pelanggan Melewati Jatuh Tempo (Belum Diisolir)
+            </p>
+            <p className="text-xs theme-text-muted truncate">
+              {overdueAutoIsolirCandidates
+                .slice(0, 5)
+                .map((x) => x.client.name)
+                .join(', ')}
+              {overdueAutoIsolirCandidates.length > 5
+                ? ` +${overdueAutoIsolirCandidates.length - 5} lainnya`
+                : ''}
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={executing}
+            onClick={() => executeBatchMikrotik('OVERDUE')}
+            className={`px-4 py-2.5 rounded-xl text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors disabled:opacity-60 ${
+              confirmBatch === 'OVERDUE'
+                ? 'bg-rose-700 ring-2 ring-rose-400'
+                : 'bg-amber-600 hover:bg-amber-700'
+            }`}
+          >
+            <Ban className="w-3.5 h-3.5" />
+            {confirmBatch === 'OVERDUE'
+              ? `Konfirmasi Isolir (${overdueAutoIsolirCandidates.length})`
+              : 'Auto-Isolir Lewat Tempo'}
+          </button>
+        </div>
+      )}
 
       {/* Template Manager + Live Preview */}
       <div className="theme-card border theme-border rounded-2xl p-5 sm:p-6 space-y-4">
@@ -793,7 +892,7 @@ export const BroadcastTab: React.FC<BroadcastTabProps> = ({
                       </div>
                       {client.wa?.trim() ? (
                         <a
-                          href={`https://api.whatsapp.com/send?phone=${formatPhoneID(client.wa)}&text=${encodeURIComponent(msg)}`}
+                          href={`https://wa.me/${formatPhoneID(client.wa)}?text=${encodeURIComponent(msg)}`}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs rounded-lg flex items-center gap-1 shrink-0 whitespace-nowrap"

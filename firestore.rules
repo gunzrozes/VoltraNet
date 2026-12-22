@@ -47,10 +47,11 @@ service cloud.firestore {
 
     function isValidWorkspaceConfig(data, userId) {
       return data.keys().hasAll(['ownerId', 'appName', 'theme', 'updatedAt'])
-        && data.keys().hasOnly(['ownerId', 'appName', 'logoUrl', 'theme', 'autoDarkMode', 'autoBackupInterval', 'fupAlertThreshold', 'payment', 'packages', 'mikrotik', 'telegram', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'appName', 'logoUrl', 'publicLogoUrl', 'theme', 'autoDarkMode', 'autoBackupInterval', 'fupAlertThreshold', 'payment', 'packages', 'mikrotik', 'telegram', 'updatedAt'])
         && data.ownerId is string && data.ownerId == userId && data.ownerId.size() <= 128
         && data.appName is string && data.appName.size() >= 1 && data.appName.size() <= 80
         && (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 200000))
+        && (!('publicLogoUrl' in data) || (data.publicLogoUrl is string && data.publicLogoUrl.size() <= 500 && (data.publicLogoUrl.size() == 0 || data.publicLogoUrl.matches('^https://.*'))))
         && data.theme in ['default', 'enterprise', 'cyberpunk', 'luxury', 'emerald']
         && (!('autoDarkMode' in data) || data.autoDarkMode is bool)
         && (!('autoBackupInterval' in data) || data.autoBackupInterval in ['off', 'hourly', 'daily', 'weekly'])
@@ -165,7 +166,7 @@ service cloud.firestore {
 
     function isValidPortalInvoice(data, clientId) {
       return data.keys().hasAll(['clientId', 'ownerId', 'name', 'package', 'price', 'updatedAt'])
-        && data.keys().hasOnly(['clientId', 'ownerId', 'name', 'package', 'price', 'period', 'dueDay', 'tipeAkun', 'months', 'appName', 'bankSummary', 'walletSummary', 'walletNum', 'merchantName', 'merchantCity', 'staticQris', 'updatedAt'])
+        && data.keys().hasOnly(['clientId', 'ownerId', 'name', 'package', 'price', 'period', 'dueDay', 'tipeAkun', 'months', 'appName', 'logoUrl', 'bankSummary', 'walletSummary', 'walletNum', 'merchantName', 'merchantCity', 'staticQris', 'updatedAt'])
         && data.clientId is string && data.clientId == clientId && isValidId(data.clientId)
         && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
@@ -176,6 +177,7 @@ service cloud.firestore {
         && (!('tipeAkun' in data) || data.tipeAkun in ['Static', 'PPPoE', 'Hotspot'])
         && (!('months' in data) || data.months is map)
         && (!('appName' in data) || (data.appName is string && data.appName.size() <= 80))
+        && (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 500 && (data.logoUrl.size() == 0 || data.logoUrl.matches('^https://.*'))))
         && (!('bankSummary' in data) || (data.bankSummary is string && data.bankSummary.size() <= 200))
         && (!('walletSummary' in data) || (data.walletSummary is string && data.walletSummary.size() <= 200))
         && (!('walletNum' in data) || (data.walletNum is string && data.walletNum.size() <= 40))
@@ -195,6 +197,37 @@ service cloud.firestore {
         && data.jenisKeluhan is string && data.jenisKeluhan.size() >= 1 && data.jenisKeluhan.size() <= 100
         && data.keterangan is string && data.keterangan.size() >= 1 && data.keterangan.size() <= 1000
         && data.status == 'Menunggu'
+        && data.createdAt == request.time;
+    }
+
+    function isValidPortalPaymentProof(data, proofId) {
+      return data.keys().hasAll(['proofId', 'ownerId', 'clientId', 'clientName', 'months', 'amount', 'method', 'proofImage', 'status', 'createdAt'])
+        && data.keys().hasOnly(['proofId', 'ownerId', 'clientId', 'clientName', 'months', 'amount', 'method', 'senderName', 'note', 'proofImage', 'status', 'adminNote', 'createdAt', 'reviewedAt'])
+        && data.proofId is string && data.proofId == proofId && isValidId(data.proofId)
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.clientId is string && isValidId(data.clientId)
+        && data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 120
+        && data.months is list && data.months.size() >= 1 && data.months.size() <= 12
+        && data.amount is number && data.amount >= 0
+        && data.method in ['QRIS', 'Transfer Bank', 'E-Wallet', 'Tunai']
+        && (!('senderName' in data) || (data.senderName is string && data.senderName.size() <= 120))
+        && (!('note' in data) || (data.note is string && data.note.size() <= 500))
+        && data.proofImage is string && data.proofImage.size() >= 20 && data.proofImage.size() <= 180000
+        && data.status in ['Menunggu', 'Disetujui', 'Ditolak']
+        && (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 300))
+        && data.createdAt is timestamp
+        && (!('reviewedAt' in data) || data.reviewedAt is timestamp);
+    }
+
+    function isValidAuditLog(data, userId, logId) {
+      return data.keys().hasAll(['id', 'ownerId', 'type', 'title', 'createdAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'type', 'title', 'detail', 'actor', 'createdAt'])
+        && data.id is string && data.id == logId && isValidId(data.id)
+        && data.ownerId is string && data.ownerId == userId && data.ownerId.size() <= 128
+        && data.type in ['client', 'payment', 'proof', 'isolir', 'ticket', 'finance', 'config']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && (!('detail' in data) || (data.detail is string && data.detail.size() <= 300))
+        && (!('actor' in data) || (data.actor is string && data.actor.size() <= 120))
         && data.createdAt == request.time;
     }
 
@@ -220,7 +253,7 @@ service cloud.firestore {
         allow create: if isValidId(configId) && isOwner(userId) && isValidWorkspaceConfig(incoming(), userId);
         allow update: if isValidId(configId) && isOwner(userId) && isValidWorkspaceConfig(incoming(), userId)
           && incoming().ownerId == existing().ownerId
-          && incoming().diff(existing()).affectedKeys().hasOnly(['appName', 'logoUrl', 'theme', 'autoDarkMode', 'autoBackupInterval', 'fupAlertThreshold', 'payment', 'packages', 'mikrotik', 'telegram', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly(['appName', 'logoUrl', 'publicLogoUrl', 'theme', 'autoDarkMode', 'autoBackupInterval', 'fupAlertThreshold', 'payment', 'packages', 'mikrotik', 'telegram', 'updatedAt']);
         allow delete: if false;
       }
 
@@ -302,6 +335,13 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly(['read']);
         allow delete: if isValidId(alertId) && isOwner(userId);
       }
+      match /audit_logs/{logId} {
+        allow get: if isValidId(logId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(logId) && isOwner(userId) && isValidAuditLog(incoming(), userId, logId);
+        allow update: if false;
+        allow delete: if isValidId(logId) && isOwner(userId);
+      }
     }
 
     // Non-PII Client Portal Lookup (single-doc get by exact clientId only, never list)
@@ -313,7 +353,7 @@ service cloud.firestore {
         && isValidPortalInvoice(incoming(), clientId)
         && incoming().clientId == existing().clientId
         && incoming().ownerId == existing().ownerId
-        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'package', 'price', 'period', 'dueDay', 'tipeAkun', 'months', 'appName', 'bankSummary', 'walletSummary', 'walletNum', 'merchantName', 'merchantCity', 'staticQris', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'package', 'price', 'period', 'dueDay', 'tipeAkun', 'months', 'appName', 'logoUrl', 'bankSummary', 'walletSummary', 'walletNum', 'merchantName', 'merchantCity', 'staticQris', 'updatedAt']);
       allow delete: if isValidId(clientId) && isSignedIn() && existing().ownerId == request.auth.uid;
     }
 
@@ -326,6 +366,35 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/portal_invoices/$(incoming().clientId)).data.ownerId == incoming().ownerId;
       allow update: if false;
       allow delete: if isValidId(ticketId) && isSignedIn() && existing().ownerId == request.auth.uid;
+    }
+
+    // Public Payment Proof Upload (strictly owner-readable; public create verified against portal_invoice)
+    match /portal_payment_proofs/{proofId} {
+      allow get: if isValidId(proofId) && isSignedIn() && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isValidId(proofId)
+        && isValidPortalPaymentProof(incoming(), proofId)
+        && incoming().status == 'Menunggu'
+        && incoming().createdAt == request.time
+        && !('reviewedAt' in incoming())
+        && !('adminNote' in incoming())
+        && exists(/databases/$(database)/documents/portal_invoices/$(incoming().clientId))
+        && get(/databases/$(database)/documents/portal_invoices/$(incoming().clientId)).data.ownerId == incoming().ownerId;
+      allow update: if isValidId(proofId) && isSignedIn() && existing().ownerId == request.auth.uid
+        && isValidPortalPaymentProof(incoming(), proofId)
+        && incoming().proofId == existing().proofId
+        && incoming().ownerId == existing().ownerId
+        && incoming().clientId == existing().clientId
+        && incoming().clientName == existing().clientName
+        && incoming().months == existing().months
+        && incoming().amount == existing().amount
+        && incoming().method == existing().method
+        && incoming().proofImage == existing().proofImage
+        && incoming().createdAt == existing().createdAt
+        && incoming().status in ['Disetujui', 'Ditolak']
+        && incoming().reviewedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'reviewedAt']);
+      allow delete: if isValidId(proofId) && isSignedIn() && existing().ownerId == request.auth.uid;
     }
   }
 }

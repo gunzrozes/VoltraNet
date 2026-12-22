@@ -11,6 +11,8 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  updateDoc,
+  where,
 } from 'firebase/firestore';
 import {
   OperationType,
@@ -22,6 +24,8 @@ import {
 } from '../lib/firebase';
 import {
   AppConfig,
+  AuditLogRecord,
+  AuditLogType,
   ClientRecord,
   CloudBackupRecord,
   DEFAULT_CONFIG,
@@ -29,6 +33,9 @@ import {
   GisClientMarker,
   LIST_BULAN,
   OdpNode,
+  PaymentProofMethod,
+  PaymentProofRecord,
+  PaymentProofStatus,
   SEED_CLIENTS,
   SEED_GIS_CLIENTS,
   SEED_ODPS,
@@ -41,6 +48,18 @@ import { authorizedFetch, getJatuhTempoStr } from '../lib/utils';
 export type SyncState = 'saved' | 'saving' | 'synced-local' | 'error';
 
 const LOCAL_MIRROR_KEY = 'gunz_workspace_local_v2';
+
+function getSafePublicHttpsLogo(cfg: AppConfig): string {
+  const candidate = String(cfg.publicLogoUrl || '').trim();
+  if (candidate && candidate.startsWith('https://') && candidate.length <= 500) {
+    return candidate;
+  }
+  const fallback = String(cfg.logoUrl || '').trim();
+  if (fallback && fallback.startsWith('https://') && fallback.length <= 500) {
+    return fallback;
+  }
+  return '';
+}
 
 export function useWorkspaceSync(
   sessionToken: string | null,
@@ -112,6 +131,8 @@ export function useWorkspaceSync(
   });
 
   const [backups, setBackups] = useState<CloudBackupRecord[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>([]);
+  const [paymentProofs, setPaymentProofs] = useState<PaymentProofRecord[]>([]);
 
   const configDebounceRef = useRef<number | null>(null);
   const configRef = useRef<AppConfig>(config);
@@ -222,6 +243,7 @@ export function useWorkspaceSync(
               ...prev,
               appName: d.appName || prev.appName,
               logoUrl: typeof d.logoUrl === 'string' ? d.logoUrl : prev.logoUrl,
+              publicLogoUrl: typeof d.publicLogoUrl === 'string' ? d.publicLogoUrl : (prev.publicLogoUrl || ''),
               theme: d.theme || prev.theme,
               autoDarkMode: d.autoDarkMode ?? prev.autoDarkMode,
               autoBackupInterval: d.autoBackupInterval || prev.autoBackupInterval,
@@ -433,6 +455,66 @@ export function useWorkspaceSync(
       )
     );
 
+    // 9. Cloud Audit Logs (latest 60 immutable entries)
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'workspaces', uid, 'audit_logs'), orderBy('createdAt', 'desc'), limit(60)),
+        (snap) => {
+          setAuditLogs(
+            snap.docs.map((d) => {
+              const x = d.data();
+              const dt = x.createdAt?.toDate ? x.createdAt.toDate() : new Date();
+              return {
+                id: String(x.id || d.id),
+                ownerId: String(x.ownerId || uid),
+                type: (x.type || 'config') as AuditLogType,
+                title: String(x.title || ''),
+                detail: String(x.detail || ''),
+                actor: String(x.actor || 'Admin'),
+                createdAtMs: dt.getTime(),
+                createdAtLabel: dt.toLocaleString('id-ID'),
+              };
+            })
+          );
+        },
+        (error) => handleFirestoreError(error, OperationType.LIST, `workspaces/${uid}/audit_logs`)
+      )
+    );
+
+    // 10. Public Client Payment Proofs awaiting owner review
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'portal_payment_proofs'), where('ownerId', '==', uid), limit(50)),
+        (snap) => {
+          const items: Array<PaymentProofRecord & { _ts: number }> = snap.docs.map((d) => {
+            const x = d.data();
+            const createdDt = x.createdAt?.toDate ? x.createdAt.toDate() : new Date();
+            const reviewedDt = x.reviewedAt?.toDate ? x.reviewedAt.toDate() : null;
+            return {
+              proofId: String(x.proofId || d.id),
+              ownerId: String(x.ownerId || uid),
+              clientId: String(x.clientId || ''),
+              clientName: String(x.clientName || ''),
+              months: Array.isArray(x.months) ? x.months.map(String) : [],
+              amount: Number(x.amount) || 0,
+              method: (x.method || 'Transfer Bank') as PaymentProofMethod,
+              senderName: String(x.senderName || ''),
+              note: String(x.note || ''),
+              proofImage: String(x.proofImage || ''),
+              status: (x.status || 'Menunggu') as PaymentProofStatus,
+              adminNote: x.adminNote ? String(x.adminNote) : undefined,
+              createdAtLabel: createdDt.toLocaleString('id-ID'),
+              reviewedAtLabel: reviewedDt ? reviewedDt.toLocaleString('id-ID') : undefined,
+              _ts: createdDt.getTime(),
+            };
+          });
+          items.sort((a, b) => b._ts - a._ts);
+          setPaymentProofs(items.map(({ _ts, ...rest }) => rest));
+        },
+        (error) => handleFirestoreError(error, OperationType.LIST, 'portal_payment_proofs')
+      )
+    );
+
     return () => {
       unsubs.forEach((fn) => fn());
     };
@@ -451,9 +533,16 @@ export function useWorkspaceSync(
         safeLogoUrl = prev.logoUrl;
       }
 
+      let safePublicLogo = String(candidate.publicLogoUrl || '').trim();
+      if (safePublicLogo && (!safePublicLogo.startsWith('https://') || safePublicLogo.length > 500)) {
+        notify('error', 'URL logo publik harus diawali https:// dan maksimal 500 karakter.');
+        safePublicLogo = prev.publicLogoUrl || '';
+      }
+
       const next: AppConfig = {
         ...candidate,
         logoUrl: safeLogoUrl,
+        publicLogoUrl: safePublicLogo,
       };
 
       configRef.current = next;
@@ -481,10 +570,12 @@ export function useWorkspaceSync(
         const path = `workspaces/${uid}/config/main`;
         savingConfigRef.current = true;
         try {
+          const publicLogo = getSafePublicHttpsLogo(next);
           await setDoc(doc(db, 'workspaces', uid, 'config', 'main'), {
             ownerId: uid,
             appName: next.appName.slice(0, 80),
             logoUrl: next.logoUrl || '',
+            publicLogoUrl: next.publicLogoUrl || '',
             theme: next.theme,
             autoDarkMode: next.autoDarkMode,
             autoBackupInterval: next.autoBackupInterval,
@@ -500,7 +591,7 @@ export function useWorkspaceSync(
             setLastSyncedAt(new Date().toLocaleTimeString('id-ID'));
           }
 
-          // Keep public portal_invoices synced with latest appName, bank, wallet & QRIS
+          // Keep public portal_invoices synced with latest appName, HTTPS logo, bank, wallet & QRIS
           if (clientsRef.current.length > 0) {
             const bankSummary = next.payment.bankName
               ? `${next.payment.bankName} - ${next.payment.bankAcc} (A/N ${next.payment.bankAn})`
@@ -521,6 +612,7 @@ export function useWorkspaceSync(
                   tipeAkun: c.tipeAkun,
                   months: c.months,
                   appName: next.appName.slice(0, 80),
+                  logoUrl: publicLogo,
                   bankSummary: bankSummary.slice(0, 200),
                   walletSummary: walletSummary.slice(0, 200),
                   walletNum: String(next.payment.walletNum || '').slice(0, 40),
@@ -555,6 +647,7 @@ export function useWorkspaceSync(
       const walletSummary = cfg.payment.walletName
         ? `${cfg.payment.walletName} - ${cfg.payment.walletNum}`
         : 'Hubungi Admin';
+      const publicLogo = getSafePublicHttpsLogo(cfg);
       try {
         await setDoc(doc(db, 'portal_invoices', c.id), {
           clientId: c.id,
@@ -567,6 +660,7 @@ export function useWorkspaceSync(
           tipeAkun: c.tipeAkun,
           months: c.months,
           appName: cfg.appName.slice(0, 80),
+          logoUrl: publicLogo,
           bankSummary: bankSummary.slice(0, 200),
           walletSummary: walletSummary.slice(0, 200),
           walletNum: String(cfg.payment.walletNum || '').slice(0, 40),
@@ -912,6 +1006,85 @@ export function useWorkspaceSync(
     notify('success', 'Data awal berhasil disinkronkan ke Cloud Firestore!');
   }, [saveClient, saveTicket, saveOdp, saveGisClient, notify]);
 
+  const logCloudAudit = useCallback(
+    async (type: AuditLogType, title: string, detail = '') => {
+      if (!uid) return;
+      const id = `LOG-${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`;
+      const actor = (firebaseUser?.displayName || firebaseUser?.email || 'Admin').slice(0, 120);
+      try {
+        await setDoc(doc(db, 'workspaces', uid, 'audit_logs', id), {
+          id,
+          ownerId: uid,
+          type,
+          title: title.slice(0, 140),
+          detail: detail.slice(0, 300),
+          actor,
+          createdAt: serverTimestamp(),
+        });
+      } catch (err) {
+        console.warn('Cloud audit log warning:', err);
+      }
+    },
+    [uid, firebaseUser]
+  );
+
+  const clearCloudAuditLogs = useCallback(async () => {
+    if (!uid || auditLogs.length === 0) return;
+    try {
+      await Promise.all(
+        auditLogs.slice(0, 60).map((entry) =>
+          deleteDoc(doc(db, 'workspaces', uid, 'audit_logs', entry.id)).catch(() => {})
+        )
+      );
+      notify('info', 'Riwayat audit cloud dibersihkan.');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `workspaces/${uid}/audit_logs`);
+    }
+  }, [uid, auditLogs, notify]);
+
+  const reviewPaymentProof = useCallback(
+    async (
+      proofId: string,
+      status: 'Disetujui' | 'Ditolak',
+      adminNote = ''
+    ) => {
+      if (!uid) return;
+      const path = `portal_payment_proofs/${proofId}`;
+      try {
+        const updateData: Record<string, unknown> = {
+          status,
+          reviewedAt: serverTimestamp(),
+        };
+        if (adminNote.trim()) {
+          updateData.adminNote = adminNote.trim().slice(0, 300);
+        }
+        await updateDoc(doc(db, 'portal_payment_proofs', proofId), updateData);
+        setSyncState('saved');
+        setLastSyncedAt(new Date().toLocaleTimeString('id-ID'));
+      } catch (err) {
+        setSyncState('error');
+        handleFirestoreError(err, OperationType.UPDATE, path);
+        throw err;
+      }
+    },
+    [uid]
+  );
+
+  const deletePaymentProof = useCallback(
+    async (proofId: string) => {
+      if (!uid) return;
+      const path = `portal_payment_proofs/${proofId}`;
+      try {
+        await deleteDoc(doc(db, 'portal_payment_proofs', proofId));
+        setPaymentProofs((prev) => prev.filter((p) => p.proofId !== proofId));
+        notify('info', 'Bukti pembayaran dihapus dari cloud.');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, path);
+      }
+    },
+    [uid, notify]
+  );
+
   return {
     firebaseUser,
     authReady,
@@ -924,6 +1097,8 @@ export function useWorkspaceSync(
     odps,
     gisClients,
     backups,
+    auditLogs,
+    paymentProofs,
     updateConfig,
     saveClient,
     deleteClient,
@@ -938,5 +1113,9 @@ export function useWorkspaceSync(
     restoreCloudBackup,
     deleteCloudBackup,
     seedDemoDataToCloud,
+    logCloudAudit,
+    clearCloudAuditLogs,
+    reviewPaymentProof,
+    deletePaymentProof,
   };
 }

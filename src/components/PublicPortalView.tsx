@@ -16,26 +16,32 @@ import {
   Download,
   FileDown,
   Headset,
+  ImagePlus,
   LayoutGrid,
   MessageCircle,
   Printer,
   QrCode,
+  ReceiptText,
   Search,
   Send,
   ShieldCheck,
   Smartphone,
+  Upload,
   Wifi,
   Wrench,
+  X,
 } from 'lucide-react';
 import {
   AppConfig,
   ClientRecord,
   LIST_BULAN,
+  PaymentProofMethod,
   PaymentStatus,
   TicketRecord,
 } from '../types/billing';
 import { db } from '../lib/firebase';
 import {
+  compressImageToDataUrl,
   formatPhoneID,
   formatRupiah,
   getJatuhTempoStr,
@@ -70,6 +76,7 @@ interface PortalLookupResult {
   merchantCity: string;
   staticQris: string;
   portalAppName: string;
+  logoUrl?: string;
 }
 
 type PortalNavId = 'ringkasan' | 'tagihan' | 'qris' | 'bayar' | 'tiket';
@@ -109,6 +116,17 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
   const [keterangan, setKeterangan] = useState('');
   const [submittingTicket, setSubmittingTicket] = useState(false);
 
+  // Payment proof upload state (persisted to /portal_payment_proofs)
+  const [proofMonths, setProofMonths] = useState<string[]>([]);
+  const [proofMethod, setProofMethod] = useState<PaymentProofMethod>('QRIS');
+  const [proofSender, setProofSender] = useState('');
+  const [proofNote, setProofNote] = useState('');
+  const [proofImage, setProofImage] = useState('');
+  const [processingProofImg, setProcessingProofImg] = useState(false);
+  const [submittingProof, setSubmittingProof] = useState(false);
+  const [submittedProofId, setSubmittedProofId] = useState<string | null>(null);
+  const proofInputRef = useRef<HTMLInputElement | null>(null);
+
   const qrisCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const performLookup = useCallback(
@@ -145,6 +163,10 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
             isIsolated: false,
           };
           const appNameResolved = String(d.appName || config.appName);
+          const safePublicLogo =
+            typeof d.logoUrl === 'string' && d.logoUrl.startsWith('https://')
+              ? d.logoUrl
+              : '';
           setLookup({
             client: mappedClient,
             ownerId: String(d.ownerId || ''),
@@ -156,7 +178,11 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
             merchantCity: String(d.merchantCity || config.payment.merchantCity || ''),
             staticQris: String(d.staticQris || config.payment.staticQris || ''),
             portalAppName: appNameResolved,
+            logoUrl: safePublicLogo,
           });
+          setSubmittedProofId(null);
+          setProofImage('');
+          setProofNote('');
           setActiveSection('ringkasan');
           setSearching(false);
           return;
@@ -186,7 +212,14 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
           merchantCity: config.payment.merchantCity || '',
           staticQris: config.payment.staticQris || '',
           portalAppName: config.appName,
+          logoUrl:
+            config.publicLogoUrl && config.publicLogoUrl.startsWith('https://')
+              ? config.publicLogoUrl
+              : '',
         });
+        setSubmittedProofId(null);
+        setProofImage('');
+        setProofNote('');
         setActiveSection('ringkasan');
       } else {
         setLookup(null);
@@ -230,7 +263,14 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
     () => (lookup ? getUnpaidMonthsUntilNow(lookup.client) : []),
     [lookup]
   );
+
+  // Pre-select unpaid months whenever a new customer lookup loads
+  useEffect(() => {
+    setProofMonths(clientUnpaid);
+  }, [lookup?.client.id, clientUnpaid.join(',')]);
+
   const totalBayar = lookup ? clientUnpaid.length * (Number(lookup.client.price) || 0) : 0;
+  const proofAmount = lookup ? proofMonths.length * (Number(lookup.client.price) || 0) : 0;
   const paidCount = lookup
     ? LIST_BULAN.filter((m) => lookup.client.months?.[m] === 'Lunas').length
     : 0;
@@ -452,25 +492,105 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
     }
   };
 
+  const handleProofFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setProcessingProofImg(true);
+    try {
+      const compressed = await compressImageToDataUrl(file, 520, 140000);
+      setProofImage(compressed);
+      notify('success', 'Foto bukti bayar siap dikirim.');
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal memproses gambar bukti bayar.');
+    } finally {
+      setProcessingProofImg(false);
+    }
+  };
+
+  const toggleProofMonth = (month: string) => {
+    setProofMonths((prev) =>
+      prev.includes(month) ? prev.filter((m) => m !== month) : [...prev, month]
+    );
+  };
+
+  const handleSubmitProof = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!lookup || !lookup.ownerId) {
+      notify('error', 'Data tagihan belum terhubung ke cloud. Gunakan tombol WhatsApp.');
+      return;
+    }
+    if (proofMonths.length === 0) {
+      notify('warning', 'Pilih minimal 1 bulan tagihan yang dibayarkan.');
+      return;
+    }
+    if (!proofImage || proofImage.length < 20) {
+      notify('warning', 'Silakan unggah foto/screenshot bukti pembayaran terlebih dahulu.');
+      return;
+    }
+    if (proofImage.length > 180000) {
+      notify('error', 'Ukuran gambar bukti terlalu besar. Coba pilih gambar yang lebih ringan.');
+      return;
+    }
+
+    setSubmittingProof(true);
+    const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
+    const proofId = `PRF-${Date.now()}-${rand}`;
+    try {
+      // Strictly match firestore.rules create constraints (no adminNote/reviewedAt on create)
+      const payload: Record<string, unknown> = {
+        proofId,
+        ownerId: lookup.ownerId,
+        clientId: lookup.client.id,
+        clientName: lookup.client.name.slice(0, 120),
+        months: proofMonths.slice(0, 12),
+        amount: Math.max(0, Number(proofAmount) || 0),
+        method: proofMethod,
+        proofImage,
+        status: 'Menunggu',
+        createdAt: serverTimestamp(),
+      };
+      if (proofSender.trim()) payload.senderName = proofSender.trim().slice(0, 120);
+      if (proofNote.trim()) payload.note = proofNote.trim().slice(0, 500);
+
+      await setDoc(doc(db, 'portal_payment_proofs', proofId), payload);
+      setSubmittedProofId(proofId);
+      setProofImage('');
+      setProofNote('');
+      notify('success', `Bukti pembayaran (${proofId}) berhasil dikirim! Menunggu verifikasi admin.`);
+    } catch (err) {
+      notify(
+        'error',
+        err instanceof Error ? `Gagal mengirim bukti bayar: ${err.message}` : 'Gagal mengirim bukti bayar.'
+      );
+    } finally {
+      setSubmittingProof(false);
+    }
+  };
+
   const adminPhone = lookup?.walletNum || config.payment.walletNum || lookup?.client.wa || '';
   const waConfirmText = lookup
-    ? `Halo Admin, saya ingin konfirmasi pembayaran tagihan internet a.n *${lookup.client.name}* (ID: *${lookup.client.id}*) sebesar *${formatRupiah(totalBayar)}*.\nMohon diperiksa dan diproses. Terima kasih!`
+    ? `Halo Admin, saya ingin konfirmasi pembayaran tagihan internet a.n *${lookup.client.name}* (ID: *${lookup.client.id}*) sebesar *${formatRupiah(submittedProofId ? proofAmount : totalBayar)}*${
+        submittedProofId ? ` (Kode Bukti: *${submittedProofId}*)` : ''
+      }.\nMohon diperiksa dan diproses. Terima kasih!`
     : '';
-  const waConfirmUrl = `https://api.whatsapp.com/send?phone=${formatPhoneID(adminPhone)}&text=${encodeURIComponent(waConfirmText)}`;
+  const waConfirmUrl = `https://wa.me/${formatPhoneID(adminPhone)}?text=${encodeURIComponent(waConfirmText)}`;
 
   const clientTickets = lookup
     ? tickets.filter((t) => t.clientId.toLowerCase() === lookup.client.id.toLowerCase())
     : [];
 
   const brandName = lookup?.portalAppName || config.appName;
+  const effectiveLogoUrl = lookup?.logoUrl || config.logoUrl;
 
-  // Build effective config for InvoiceModal so it uses portal_invoices QRIS if logged out
+  // Build effective config for InvoiceModal so it uses portal_invoices QRIS & HTTPS logo if logged out
   const modalConfig: AppConfig = useMemo(
     () =>
       lookup
         ? {
             ...config,
             appName: lookup.portalAppName || config.appName,
+            logoUrl: effectiveLogoUrl,
             payment: {
               ...config.payment,
               staticQris: lookup.staticQris || config.payment.staticQris,
@@ -479,7 +599,7 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
             },
           }
         : config,
-    [config, lookup]
+    [config, lookup, effectiveLogoUrl]
   );
 
   return (
@@ -507,7 +627,7 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
             className="flex items-center gap-2.5 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <BrandLogo
-              logoUrl={config.logoUrl}
+              logoUrl={effectiveLogoUrl}
               alt={brandName}
               className="w-8 h-8 md:w-9 md:h-9 rounded-xl"
               imgClassName="p-0.5 object-contain bg-white border border-slate-200 shadow-sm"
@@ -1216,6 +1336,186 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
                         </button>
                       </div>
                     </div>
+
+                    {/* Upload Bukti Pembayaran (Cloud Verification Queue) */}
+                    {!isClear && clientUnpaid.length > 0 && lookup.ownerId && (
+                      <div className="pt-3 border-t border-slate-100 space-y-3">
+                        <div className="flex items-center gap-2">
+                          <ReceiptText className="w-4 h-4 text-emerald-600 shrink-0" />
+                          <div>
+                            <h4 className="text-sm font-extrabold text-slate-900 leading-tight">
+                              Upload Bukti Bayar
+                            </h4>
+                            <p className="text-[11px] text-slate-500">
+                              Kirim foto struk agar admin langsung verifikasi &amp; aktifkan layanan.
+                            </p>
+                          </div>
+                        </div>
+
+                        {submittedProofId ? (
+                          <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-2 text-center">
+                            <CheckCircle2 className="w-8 h-8 text-emerald-600 mx-auto" />
+                            <p className="text-sm font-extrabold text-emerald-900">
+                              Bukti Bayar Terkirim!
+                            </p>
+                            <p className="text-xs text-emerald-800">
+                              Kode verifikasi:{' '}
+                              <span className="font-mono font-bold">{submittedProofId}</span>
+                            </p>
+                            <p className="text-[11px] text-emerald-700 leading-relaxed">
+                              Tim admin sedang memeriksa pembayaran Anda. Klik tombol WhatsApp di bawah jika ingin pemberitahuan lebih cepat.
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => setSubmittedProofId(null)}
+                              className="text-xs font-bold text-emerald-700 underline cursor-pointer pt-1"
+                            >
+                              Kirim bukti lain
+                            </button>
+                          </div>
+                        ) : (
+                          <form onSubmit={handleSubmitProof} className="space-y-3">
+                            <div>
+                              <p className="text-[11px] font-bold text-slate-700 mb-1.5">
+                                Pilih Bulan Tagihan ({proofMonths.length} dipilih ·{' '}
+                                <span className="text-blue-700 tabular-nums">
+                                  {formatRupiah(proofAmount)}
+                                </span>
+                                )
+                              </p>
+                              <div className="flex flex-wrap gap-1.5">
+                                {clientUnpaid.map((m) => {
+                                  const active = proofMonths.includes(m);
+                                  return (
+                                    <button
+                                      key={m}
+                                      type="button"
+                                      onClick={() => toggleProofMonth(m)}
+                                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                                        active
+                                          ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-blue-300'
+                                      }`}
+                                    >
+                                      {m}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                              <div>
+                                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                                  Metode Bayar
+                                </label>
+                                <select
+                                  value={proofMethod}
+                                  onChange={(e) =>
+                                    setProofMethod(e.target.value as PaymentProofMethod)
+                                  }
+                                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 focus:bg-white focus:border-blue-500 focus:outline-none cursor-pointer"
+                                >
+                                  <option value="QRIS">QRIS</option>
+                                  <option value="Transfer Bank">Transfer Bank</option>
+                                  <option value="E-Wallet">E-Wallet</option>
+                                </select>
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                                  Nama Pengirim (opsional)
+                                </label>
+                                <input
+                                  type="text"
+                                  value={proofSender}
+                                  onChange={(e) => setProofSender(e.target.value)}
+                                  placeholder="A/N pengirim"
+                                  maxLength={120}
+                                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-blue-500 focus:outline-none"
+                                />
+                              </div>
+                            </div>
+
+                            <div>
+                              <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                                Foto / Screenshot Bukti Bayar
+                              </label>
+                              <input
+                                ref={proofInputRef}
+                                type="file"
+                                accept="image/png,image/jpeg,image/webp"
+                                onChange={handleProofFileChange}
+                                className="hidden"
+                              />
+                              {proofImage ? (
+                                <div className="relative rounded-2xl border border-emerald-200 bg-emerald-50/40 p-2 flex items-center gap-3">
+                                  <img
+                                    src={proofImage}
+                                    alt="Pratinjau bukti bayar"
+                                    className="w-16 h-16 rounded-xl object-cover border border-slate-200 bg-white shrink-0"
+                                  />
+                                  <div className="min-w-0 flex-1">
+                                    <p className="text-xs font-bold text-emerald-800">
+                                      Gambar siap dikirim
+                                    </p>
+                                    <button
+                                      type="button"
+                                      onClick={() => proofInputRef.current?.click()}
+                                      className="text-[11px] font-bold text-blue-600 hover:underline cursor-pointer mt-0.5"
+                                    >
+                                      Ganti foto
+                                    </button>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => setProofImage('')}
+                                    className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                    aria-label="Hapus foto bukti"
+                                  >
+                                    <X className="w-4 h-4" />
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={processingProofImg}
+                                  onClick={() => proofInputRef.current?.click()}
+                                  className="w-full py-3.5 px-4 rounded-2xl border-2 border-dashed border-slate-300 hover:border-blue-400 bg-slate-50 hover:bg-blue-50/40 text-slate-600 text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
+                                >
+                                  <ImagePlus className="w-4 h-4 text-blue-600" />
+                                  {processingProofImg
+                                    ? 'Mengompres foto...'
+                                    : 'Pilih Foto Struk / Screenshot'}
+                                </button>
+                              )}
+                            </div>
+
+                            <div>
+                              <input
+                                type="text"
+                                value={proofNote}
+                                onChange={(e) => setProofNote(e.target.value)}
+                                placeholder="Catatan tambahan (opsional)"
+                                maxLength={300}
+                                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-blue-500 focus:outline-none"
+                              />
+                            </div>
+
+                            <motion.button
+                              type="submit"
+                              disabled={submittingProof || processingProofImg}
+                              whileTap={{ scale: 0.97 }}
+                              className="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-md shadow-blue-600/20 cursor-pointer disabled:opacity-60"
+                            >
+                              <Upload className="w-4 h-4" />
+                              {submittingProof
+                                ? 'Mengirim Bukti...'
+                                : `Kirim Bukti (${formatRupiah(proofAmount)})`}
+                            </motion.button>
+                          </form>
+                        )}
+                      </div>
+                    )}
 
                     <a
                       href={waConfirmUrl}
