@@ -196,7 +196,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
         onClick={handleClick}
         className={`inline-flex items-center justify-center gap-1.5 rounded-xl font-bold text-xs whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
           compact
-            ? 'h-9 px-2.5 sm:px-3 bg-blue-600 hover:bg-blue-700 text-white shadow-sm'
+            ? 'h-9 w-9 sm:w-auto sm:px-3 bg-blue-600 hover:bg-blue-700 text-white shadow-sm'
             : 'w-full py-2.5 px-3.5 bg-blue-600 hover:bg-blue-700 text-white shadow-sm'
         } ${className}`}
         title="Install Aplikasi ke Perangkat"
@@ -248,7 +248,7 @@ export const PWAInstallPopup: React.FC<{ appName: string; logoUrl?: string }> = 
     <div
       role="dialog"
       aria-label={`Install ${appName}`}
-      className="fixed z-40 top-[4.5rem] left-3 right-3 lg:top-auto lg:bottom-6 lg:left-6 lg:right-auto lg:w-[340px] max-w-md mx-auto lg:mx-0 rounded-2xl theme-card border theme-border p-4 shadow-2xl"
+      className="fixed z-30 bottom-[calc(4.9rem+env(safe-area-inset-bottom))] left-3 right-3 lg:bottom-6 lg:left-6 lg:right-auto lg:w-[340px] max-w-md mx-auto lg:mx-0 rounded-2xl bg-white/98 dark:bg-slate-900/98 backdrop-blur-md border theme-border p-4 shadow-2xl"
     >
       <div className="flex items-start gap-3">
         <BrandLogo

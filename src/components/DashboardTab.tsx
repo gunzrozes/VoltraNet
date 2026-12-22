@@ -747,7 +747,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
             </p>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap shrink-0">
+          <div className="flex items-center gap-2 flex-wrap xl:shrink-0">
             <motion.button
               type="button"
               whileTap={{ scale: 0.96 }}

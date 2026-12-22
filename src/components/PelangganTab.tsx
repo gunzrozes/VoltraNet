@@ -543,7 +543,7 @@ export const PelangganTab: React.FC<PelangganTabProps> = ({
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as 'Semua' | 'Lunas' | 'Belum Lunas')}
-            className="flex-1 sm:flex-none border theme-border rounded-xl px-3.5 py-2 bg-slate-100 dark:bg-slate-900 text-xs font-semibold cursor-pointer"
+            className="flex-1 min-w-[130px] sm:flex-none border theme-border rounded-xl px-3.5 py-2 bg-slate-100 dark:bg-slate-900 text-xs font-semibold cursor-pointer"
           >
             <option value="Semua">Semua Status</option>
             <option value="Lunas">Lunas ({curMonthStr})</option>
@@ -552,7 +552,7 @@ export const PelangganTab: React.FC<PelangganTabProps> = ({
           <select
             value={typeFilter}
             onChange={(e) => setTypeFilter(e.target.value as 'Semua' | AccountType)}
-            className="flex-1 sm:flex-none border theme-border rounded-xl px-3.5 py-2 bg-slate-100 dark:bg-slate-900 text-xs font-semibold cursor-pointer"
+            className="flex-1 min-w-[130px] sm:flex-none border theme-border rounded-xl px-3.5 py-2 bg-slate-100 dark:bg-slate-900 text-xs font-semibold cursor-pointer"
           >
             <option value="Semua">Semua Tipe Akun</option>
             <option value="Static">Static IP</option>
@@ -560,7 +560,7 @@ export const PelangganTab: React.FC<PelangganTabProps> = ({
             <option value="Hotspot">Hotspot</option>
           </select>
 
-          <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800/90 rounded-xl shrink-0 border theme-border">
+          <div className="flex items-center gap-1 p-1 w-full sm:w-auto bg-slate-100 dark:bg-slate-800/90 rounded-xl sm:shrink-0 border theme-border">
             {viewOptions.map((opt) => {
               const isActive = viewMode === opt.id;
               return (
@@ -569,7 +569,7 @@ export const PelangganTab: React.FC<PelangganTabProps> = ({
                   type="button"
                   onClick={() => setViewMode(opt.id)}
                   title={opt.title}
-                  className={`relative px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+                  className={`relative flex-1 sm:flex-none justify-center min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
                     isActive
                       ? 'text-[var(--primary)]'
                       : 'theme-text-muted hover:text-[var(--text-main)]'
@@ -583,7 +583,7 @@ export const PelangganTab: React.FC<PelangganTabProps> = ({
                     />
                   )}
                   <span className="relative z-10">{opt.icon}</span>
-                  <span className="relative z-10 hidden sm:inline">{opt.label}</span>
+                  <span className="relative z-10">{opt.label}</span>
                 </button>
               );
             })}

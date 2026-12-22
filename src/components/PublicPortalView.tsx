@@ -615,8 +615,8 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
       </div>
 
       {/* Crisp Sticky Top Header Bar */}
-      <header className="sticky top-0 z-30 bg-white/88 backdrop-blur-lg border-b border-slate-200/80 shadow-[0_1px_16px_-6px_rgba(15,23,42,0.08)]">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 md:h-16 flex items-center justify-between gap-4">
+      <header className="sticky top-0 z-40 bg-white/96 backdrop-blur-md border-b border-slate-200/80 shadow-[0_1px_16px_-6px_rgba(15,23,42,0.08)]">
+        <div className="max-w-6xl mx-auto px-3 sm:px-6 h-14 md:h-16 flex items-center justify-between gap-2 sm:gap-4">
           {/* Zone 1: Brand */}
           <button
             type="button"
@@ -624,20 +624,20 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
               setActiveSection('ringkasan');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
-            className="flex items-center gap-2.5 whitespace-nowrap shrink-0 cursor-pointer"
+            className="flex items-center gap-2 sm:gap-2.5 min-w-0 cursor-pointer"
           >
             <BrandLogo
               logoUrl={effectiveLogoUrl}
               alt={brandName}
-              className="w-8 h-8 md:w-9 md:h-9 rounded-xl"
+              className="w-8 h-8 md:w-9 md:h-9 rounded-xl shrink-0"
               imgClassName="p-0.5 object-contain bg-white border border-slate-200 shadow-sm"
               fallback={
-                <div className="w-8 h-8 md:w-9 md:h-9 rounded-xl bg-gradient-to-br from-blue-600 via-indigo-600 to-cyan-500 text-white flex items-center justify-center shadow-md shadow-blue-500/25">
+                <div className="w-8 h-8 md:w-9 md:h-9 rounded-xl shrink-0 bg-gradient-to-br from-blue-600 via-indigo-600 to-cyan-500 text-white flex items-center justify-center shadow-md shadow-blue-500/25">
                   <Wifi className="w-4 h-4 md:w-5 md:h-5" />
                 </div>
               }
             />
-            <span className="font-display text-base md:text-lg font-extrabold tracking-tight text-slate-900">
+            <span className="font-display text-sm sm:text-base md:text-lg font-extrabold tracking-tight text-slate-900 truncate">
               {brandName}
             </span>
           </button>
@@ -690,7 +690,7 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
       {/* Main Content */}
       <main
         className={`relative z-10 flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 pt-5 sm:pt-8 space-y-6 ${
-          lookup ? 'pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-10' : 'pb-10'
+          lookup ? 'pb-[calc(6.25rem+env(safe-area-inset-bottom))] md:pb-10' : 'pb-10'
         }`}
       >
         {/* Search Hero / Compact Lookup Strip */}
@@ -1626,7 +1626,7 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
             exit={{ y: 80, opacity: 0 }}
             transition={{ type: 'spring', stiffness: 400, damping: 32 }}
             aria-label="Navigasi bawah portal"
-            className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/94 backdrop-blur-xl border-t border-slate-200/90 shadow-[0_-8px_30px_-12px_rgba(15,23,42,0.16)] px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+            className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/98 backdrop-blur-md border-t border-slate-200/90 shadow-[0_-8px_30px_-12px_rgba(15,23,42,0.18)] px-1.5 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
           >
             <div className="grid grid-cols-5 gap-1 max-w-md mx-auto">
               {PORTAL_NAV_ITEMS.map((item) => {
@@ -1636,7 +1636,7 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
                     key={item.id}
                     type="button"
                     onClick={() => scrollToSection(item)}
-                    className={`relative flex flex-col items-center justify-center gap-1 min-h-[50px] px-1 rounded-xl text-[10px] font-bold transition-colors cursor-pointer ${
+                    className={`relative flex flex-col items-center justify-center gap-1 min-h-[52px] px-1 rounded-xl text-[10px] font-bold transition-colors cursor-pointer ${
                       isActive ? 'text-blue-700' : 'text-slate-500 hover:text-slate-800'
                     }`}
                   >

@@ -75,6 +75,12 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
+@media (max-width: 1023px) {
+  body {
+    background-attachment: scroll;
+  }
+}
+
 button, a, select, input, textarea {
   touch-action: manipulation;
 }

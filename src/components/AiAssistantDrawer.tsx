@@ -248,10 +248,10 @@ export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
         whileTap={{ scale: 0.95 }}
         type="button"
         onClick={() => setOpen(true)}
-        className="fixed bottom-[calc(5.15rem+env(safe-area-inset-bottom))] lg:bottom-6 right-4 z-30 h-11 px-4 rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-white shadow-xl shadow-blue-500/25 flex items-center gap-2 font-bold text-xs cursor-pointer whitespace-nowrap"
+        className="fixed bottom-[calc(4.9rem+env(safe-area-inset-bottom))] lg:bottom-6 right-3 sm:right-4 z-30 h-11 w-11 sm:w-auto sm:px-4 rounded-full sm:rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-white shadow-xl shadow-blue-500/25 flex items-center justify-center gap-2 font-bold text-xs cursor-pointer whitespace-nowrap"
         aria-label="Buka Asisten Teknis AI"
       >
-        <span className="relative flex h-2 w-2 shrink-0">
+        <span className="hidden sm:flex relative h-2 w-2 shrink-0">
           <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-300 opacity-80" />
           <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400" />
         </span>
@@ -261,7 +261,7 @@ export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
 
       <AnimatePresence>
         {open && (
-          <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/50 backdrop-blur-xs">
+          <div className="fixed inset-0 z-[65] flex justify-end bg-slate-950/50 backdrop-blur-xs">
             <div className="flex-1" onClick={() => setOpen(false)} />
             <motion.aside
               initial={{ x: '100%' }}

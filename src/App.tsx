@@ -156,38 +156,37 @@ const TabLoadingFallback: React.FC = () => (
 const PAGE_TRANSITION_VARIANTS = {
   enter: (direction: 1 | -1) => ({
     opacity: 0,
-    x: direction * 28,
-    y: 8,
-    scale: 0.986,
+    x: direction * 24,
+    y: 6,
   }),
   center: {
     opacity: 1,
     x: 0,
     y: 0,
-    scale: 1,
     transition: {
-      duration: 0.34,
+      duration: 0.28,
       ease: [0.22, 1, 0.36, 1] as const,
-      opacity: { duration: 0.24 },
-      scale: { duration: 0.32, ease: [0.22, 1, 0.36, 1] as const },
+      opacity: { duration: 0.2 },
+    },
+    transitionEnd: {
+      transform: 'none',
     },
   },
   exit: (direction: 1 | -1) => ({
     opacity: 0,
-    x: -direction * 22,
+    x: -direction * 18,
     y: -4,
-    scale: 0.99,
     transition: {
-      duration: 0.18,
+      duration: 0.16,
       ease: [0.4, 0, 1, 1] as const,
     },
   }),
 };
 
 const TAB_ORDER: Array<{ id: TabId; label: string; shortLabel: string; icon: React.ReactNode }> = [
-  { id: 'dashboard', label: 'Dashboard Operasional', shortLabel: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4" /> },
+  { id: 'dashboard', label: 'Dashboard Operasional', shortLabel: 'Beranda', icon: <LayoutDashboard className="w-4 h-4" /> },
   { id: 'pelanggan', label: 'Database Klien', shortLabel: 'Klien', icon: <Users className="w-4 h-4" /> },
-  { id: 'broadcast', label: 'Broadcast & Isolir', shortLabel: 'Broadcast', icon: <Megaphone className="w-4 h-4" /> },
+  { id: 'broadcast', label: 'Broadcast & Isolir', shortLabel: 'Tagih', icon: <Megaphone className="w-4 h-4" /> },
   { id: 'ticketing', label: 'Tiket Gangguan', shortLabel: 'Tiket', icon: <Headset className="w-4 h-4" /> },
   { id: 'laporan', label: 'Keuangan & ROI', shortLabel: 'Laporan', icon: <BarChart3 className="w-4 h-4" /> },
   { id: 'brosur', label: 'Brosur Studio HD', shortLabel: 'Brosur', icon: <Palette className="w-4 h-4" /> },
@@ -1335,7 +1334,7 @@ function MainApplication() {
       {/* Mobile Drawer */}
       <AnimatePresence>
         {mobileMenuOpen && (
-          <div className="fixed inset-0 z-50 flex lg:hidden">
+          <div className="fixed inset-0 z-[60] flex lg:hidden">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -1348,9 +1347,9 @@ function MainApplication() {
               animate={{ x: 0 }}
               exit={{ x: '-100%' }}
               transition={{ type: 'spring', damping: 28, stiffness: 300 }}
-              className="relative w-72 max-w-[85vw] h-[100dvh] theme-card border-r theme-border p-4 pt-[max(1rem,env(safe-area-inset-top))] flex flex-col z-10"
+              className="relative w-72 max-w-[85vw] h-[100dvh] bg-white dark:bg-slate-900 border-r theme-border p-4 pt-[max(1rem,env(safe-area-inset-top))] flex flex-col z-10 shadow-2xl"
             >
-              <div className="flex items-center justify-between pb-4 border-b theme-border">
+              <div className="flex items-center justify-between pb-3 border-b theme-border shrink-0">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <BrandLogo
                     logoUrl={config.logoUrl}
@@ -1365,12 +1364,13 @@ function MainApplication() {
                 <button
                   type="button"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="p-2 rounded-xl theme-text-muted hover:text-rose-500 cursor-pointer"
+                  aria-label="Tutup menu"
+                  className="p-2 rounded-xl theme-text-muted hover:text-rose-500 cursor-pointer shrink-0"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
-              <nav className="flex-1 py-4 space-y-1.5 overflow-y-auto">
+              <nav className="flex-1 min-h-0 py-3 space-y-1.5 overflow-y-auto">
                 {TAB_ORDER.map((tab) => {
                   const active = activeTab === tab.id;
                   return (
@@ -1378,7 +1378,7 @@ function MainApplication() {
                       key={tab.id}
                       type="button"
                       onClick={() => switchTab(tab.id)}
-                      className={`w-full flex items-center gap-3 px-4 py-3.5 min-h-[48px] rounded-2xl text-xs font-bold transition-all cursor-pointer ${
+                      className={`w-full flex items-center gap-3 px-4 py-3 min-h-[46px] rounded-2xl text-xs font-bold transition-all cursor-pointer ${
                         active
                           ? 'bg-[var(--primary)] text-white shadow'
                           : 'theme-text-muted hover:bg-slate-500/10'
@@ -1400,14 +1400,14 @@ function MainApplication() {
                   );
                 })}
               </nav>
-              <div className="space-y-2 pb-[env(safe-area-inset-bottom)]">
+              <div className="shrink-0 pt-3 border-t theme-border space-y-2 pb-[max(0.85rem,env(safe-area-inset-bottom))]">
                 <PWAInstallButton appName={config.appName} logoUrl={config.logoUrl} />
                 <button
                   type="button"
                   onClick={handleLogout}
-                  className="w-full py-3 rounded-xl bg-rose-500/10 text-rose-500 font-bold text-xs flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full py-3 rounded-xl bg-rose-500/10 text-rose-500 hover:bg-rose-500 hover:text-white font-bold text-xs flex items-center justify-center gap-2 cursor-pointer transition-colors"
                 >
-                  <LogOut className="w-4 h-4" /> Keluar Sesi
+                  <LogOut className="w-4 h-4 shrink-0" /> Keluar Sesi
                 </button>
               </div>
             </motion.aside>
@@ -1415,10 +1415,10 @@ function MainApplication() {
         )}
       </AnimatePresence>
 
-      {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0 relative z-[1] pb-[calc(5.25rem+env(safe-area-inset-bottom))] lg:pb-0">
+      {/* Main Content Area (no z-index trap so header popovers & fixed modals always stay on top) */}
+      <div className="flex-1 flex flex-col min-w-0 relative pb-[calc(7.5rem+env(safe-area-inset-bottom))] lg:pb-0">
         {/* Compact Sticky Top Header */}
-        <header className="sticky top-0 z-10 border-b theme-border theme-card px-3 sm:px-6 pt-[max(0.65rem,env(safe-area-inset-top))] pb-2.5 flex items-center justify-between gap-2 sm:gap-3 overflow-visible">
+        <header className="sticky top-0 z-[45] border-b theme-border bg-white/95 dark:bg-slate-900/95 backdrop-blur-md px-2.5 sm:px-6 pt-[max(0.55rem,env(safe-area-inset-top))] pb-2 flex items-center justify-between gap-1.5 sm:gap-3 overflow-visible shadow-[0_1px_12px_-6px_rgba(15,23,42,0.12)]">
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] bg-gradient-to-r from-transparent via-[var(--primary)]/50 to-transparent"
@@ -1433,16 +1433,16 @@ function MainApplication() {
             style={{ transformOrigin: 'left center' }}
             className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-gradient-to-r from-blue-500 via-cyan-400 to-indigo-500"
           />
-          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl border theme-border hover:bg-slate-500/10 cursor-pointer shrink-0"
+              className="lg:hidden min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl border theme-border bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
               aria-label="Buka menu"
             >
               <Menu className="w-4 h-4" />
             </button>
-            <div className="min-w-0 overflow-hidden">
+            <div className="min-w-0 flex-1 overflow-hidden">
               <AnimatePresence mode="wait" custom={tabDirection}>
                 <motion.h2
                   key={activeTab}
@@ -1465,13 +1465,13 @@ function MainApplication() {
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             {/* Global Command Palette Trigger */}
             <motion.button
               type="button"
               whileTap={{ scale: 0.94 }}
               onClick={() => setCommandOpen(true)}
-              className="min-w-[38px] min-h-[38px] px-2 sm:px-3 flex items-center justify-center gap-2 rounded-xl border theme-border hover:bg-slate-500/10 transition-colors cursor-pointer shrink-0 text-xs theme-text-muted"
+              className="min-w-[36px] min-h-[36px] px-1.5 sm:px-3 flex items-center justify-center gap-2 rounded-xl border theme-border hover:bg-slate-500/10 transition-colors cursor-pointer shrink-0 text-xs theme-text-muted"
               title="Pencarian cepat (Ctrl+K)"
               aria-label="Cari cepat"
             >
@@ -1525,7 +1525,7 @@ function MainApplication() {
               whileHover={{ scale: 1.07, rotate: isDarkActive ? 15 : -12 }}
               whileTap={{ scale: 0.9 }}
               onClick={handleToggleDark}
-              className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl border theme-border hover:bg-slate-500/10 transition-colors cursor-pointer shrink-0"
+              className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl border theme-border hover:bg-slate-500/10 transition-colors cursor-pointer shrink-0"
               title={isDarkActive ? 'Ubah ke Mode Terang' : 'Ubah ke Mode Gelap'}
               aria-label="Toggle mode gelap"
             >
@@ -1548,7 +1548,7 @@ function MainApplication() {
         </header>
 
         {/* Animated Page View */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto overflow-x-clip">
+        <main className="flex-1 p-3.5 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto overflow-x-clip">
           <AnimatePresence mode="wait" custom={tabDirection}>
             <motion.div
               key={activeTab}
@@ -1557,7 +1557,6 @@ function MainApplication() {
               initial="enter"
               animate="center"
               exit="exit"
-              className="will-change-transform"
             >
               <Suspense fallback={<TabLoadingFallback />}>
                 {activeTab === 'dashboard' && (
@@ -1675,12 +1674,12 @@ function MainApplication() {
         </main>
       </div>
 
-      {/* Adaptive Mobile & Tablet Bottom Navigation (5 roomy buttons + safe area) */}
+      {/* Adaptive Mobile & Tablet Bottom Navigation (5 roomy buttons + solid opaque bar + safe area) */}
       <nav
         aria-label="Navigasi utama"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-20 flex justify-center pointer-events-none"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 flex justify-center pointer-events-none"
       >
-        <div className="pointer-events-auto w-full md:max-w-lg md:rounded-t-2xl md:border-x theme-card border-t theme-border px-1.5 pt-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom))] grid grid-cols-5 gap-1 shadow-[0_-4px_20px_-8px_rgba(15,23,42,0.2)]">
+        <div className="pointer-events-auto w-full md:max-w-lg md:rounded-t-2xl md:border-x bg-white/98 dark:bg-slate-900/98 backdrop-blur-md border-t theme-border px-1 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] grid grid-cols-5 gap-0.5 shadow-[0_-6px_24px_-8px_rgba(15,23,42,0.28)]">
           {TAB_ORDER.slice(0, 4).map((tab) => {
             const active = activeTab === tab.id;
             return (
@@ -1688,7 +1687,7 @@ function MainApplication() {
                 key={tab.id}
                 type="button"
                 onClick={() => switchTab(tab.id)}
-                className={`relative flex flex-col items-center justify-center gap-1 min-h-[50px] px-1 rounded-xl text-[10px] font-bold transition-colors cursor-pointer ${
+                className={`relative flex flex-col items-center justify-center gap-1 min-h-[52px] px-0.5 rounded-xl text-[10px] font-bold transition-colors cursor-pointer ${
                   active
                     ? 'text-[var(--primary)]'
                     : 'theme-text-muted hover:bg-slate-500/10'
@@ -1704,12 +1703,12 @@ function MainApplication() {
                 <span className="shrink-0 relative z-10">{tab.icon}</span>
                 <span className="truncate max-w-full leading-none relative z-10">{tab.shortLabel}</span>
                 {tab.id === 'broadcast' && pendingProofsCount > 0 && (
-                  <span className="absolute top-1.5 right-2 min-w-[16px] h-4 px-1 rounded-full bg-emerald-500 text-white text-[9px] font-black flex items-center justify-center tabular-nums z-10">
+                  <span className="absolute top-1 right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-emerald-500 text-white text-[9px] font-black flex items-center justify-center tabular-nums z-10">
                     {pendingProofsCount}
                   </span>
                 )}
                 {tab.id === 'ticketing' && openTicketsCount > 0 && (
-                  <span className="absolute top-1.5 right-2 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center tabular-nums z-10">
+                  <span className="absolute top-1 right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center tabular-nums z-10">
                     {openTicketsCount}
                   </span>
                 )}
@@ -1719,9 +1718,10 @@ function MainApplication() {
           <button
             type="button"
             onClick={() => setMobileMenuOpen(true)}
-            className={`flex flex-col items-center justify-center gap-1 min-h-[50px] px-1 rounded-xl text-[10px] font-bold transition-colors cursor-pointer ${
+            aria-label="Menu lainnya"
+            className={`relative flex flex-col items-center justify-center gap-1 min-h-[52px] px-0.5 rounded-xl text-[10px] font-bold transition-colors cursor-pointer ${
               !TAB_ORDER.slice(0, 4).some((t) => t.id === activeTab)
-                ? 'text-[var(--primary)] bg-[color-mix(in_srgb,var(--primary)_10%,transparent)]'
+                ? 'text-[var(--primary)] bg-[color-mix(in_srgb,var(--primary)_12%,transparent)]'
                 : 'theme-text-muted hover:bg-slate-500/10'
             }`}
           >
