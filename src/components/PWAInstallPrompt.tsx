@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { Download, MoreVertical, PlusSquare, Share, Smartphone, WifiOff, X } from 'lucide-react';
 import { useOnlineStatus, usePWAInstall } from '../hooks/usePWAInstall';
+import { BrandLogo } from './BrandLogo';
 
 interface InstallGuideModalProps {
   open: boolean;
   isIOS: boolean;
   isAndroid: boolean;
   appName: string;
+  logoUrl?: string;
   onClose: () => void;
 }
 
@@ -15,6 +17,7 @@ const InstallGuideModal: React.FC<InstallGuideModalProps> = ({
   isIOS,
   isAndroid,
   appName,
+  logoUrl,
   onClose,
 }) => {
   if (!open) return null;
@@ -24,10 +27,18 @@ const InstallGuideModal: React.FC<InstallGuideModalProps> = ({
       <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl theme-card border theme-border p-5 sm:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl space-y-4">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <img
-              src="/pwa-192x192.png"
+            <BrandLogo
+              logoUrl={logoUrl}
               alt={appName}
-              className="w-11 h-11 rounded-xl border theme-border shrink-0"
+              className="w-11 h-11 rounded-xl"
+              imgClassName="p-0.5 object-contain bg-white border theme-border"
+              fallback={
+                <img
+                  src="/pwa-192x192.png"
+                  alt={appName}
+                  className="w-11 h-11 rounded-xl border theme-border shrink-0"
+                />
+              }
             />
             <div className="min-w-0">
               <h3 className="font-bold text-base truncate">Pasang {appName}</h3>
@@ -151,12 +162,14 @@ const InstallGuideModal: React.FC<InstallGuideModalProps> = ({
 
 interface PWAInstallButtonProps {
   appName: string;
+  logoUrl?: string;
   compact?: boolean;
   className?: string;
 }
 
 export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
   appName,
+  logoUrl,
   compact = false,
   className = '',
 }) => {
@@ -195,13 +208,17 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
         isIOS={isIOS}
         isAndroid={isAndroid}
         appName={appName}
+        logoUrl={logoUrl}
         onClose={() => setGuideOpen(false)}
       />
     </>
   );
 };
 
-export const PWAInstallPopup: React.FC<{ appName: string }> = ({ appName }) => {
+export const PWAInstallPopup: React.FC<{ appName: string; logoUrl?: string }> = ({
+  appName,
+  logoUrl,
+}) => {
   const { isInstallable, isInstalled, isIOS, isAndroid, isDismissed, install, dismissPopup } =
     usePWAInstall();
   const [visible, setVisible] = useState(false);
@@ -242,10 +259,18 @@ export const PWAInstallPopup: React.FC<{ appName: string }> = ({ appName }) => {
           className="fixed z-40 top-[4.5rem] left-3 right-3 lg:top-auto lg:bottom-6 lg:left-6 lg:right-auto lg:w-[340px] max-w-md mx-auto lg:mx-0 rounded-2xl theme-card border theme-border p-4 shadow-2xl"
         >
           <div className="flex items-start gap-3">
-            <img
-              src="/pwa-192x192.png"
+            <BrandLogo
+              logoUrl={logoUrl}
               alt={appName}
-              className="w-11 h-11 rounded-xl border theme-border shrink-0"
+              className="w-11 h-11 rounded-xl"
+              imgClassName="p-0.5 object-contain bg-white border theme-border"
+              fallback={
+                <img
+                  src="/pwa-192x192.png"
+                  alt={appName}
+                  className="w-11 h-11 rounded-xl border theme-border shrink-0"
+                />
+              }
             />
             <div className="min-w-0 flex-1">
               <div className="flex items-start justify-between gap-2">
@@ -305,6 +330,7 @@ export const PWAInstallPopup: React.FC<{ appName: string }> = ({ appName }) => {
         isIOS={isIOS}
         isAndroid={isAndroid}
         appName={appName}
+        logoUrl={logoUrl}
         onClose={() => setGuideOpen(false)}
       />
     </>

@@ -20,6 +20,13 @@ import {
   generateBrochureWithAI,
 } from './server/geminiAssistant';
 import { parseRouterOsPushPayload, splitRouterOsCommandLines } from './server/pushParser';
+import {
+  ALLOWED_PWA_ICONS,
+  buildDynamicManifest,
+  getCustomPwaIconPath,
+  readPwaBrandingMeta,
+  savePwaBranding,
+} from './server/pwaBranding';
 
 const PORT = 3000;
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
@@ -233,12 +240,100 @@ function buildOfflineTelemetry(
 
 async function startServer() {
   const app = express();
+
+  // Dynamic PWA branding upload (scoped higher body limit for 4 PNG icon sizes)
+  app.post('/api/pwa/branding', express.json({ limit: '5mb' }), requireAuth, (req, res) => {
+    try {
+      const body = (req.body || {}) as {
+        appName?: string;
+        clearLogo?: boolean;
+        icons?: {
+          icon192?: string;
+          icon512?: string;
+          maskable512?: string;
+          apple180?: string;
+        };
+      };
+      const meta = savePwaBranding({
+        appName: body.appName,
+        clearLogo: Boolean(body.clearLogo),
+        icons: body.icons,
+      });
+      res.json({ success: true, meta });
+    } catch (err) {
+      res.status(400).json({
+        success: false,
+        error: err instanceof Error ? err.message : 'Gagal menyimpan ikon aplikasi.',
+      });
+    }
+  });
+
   app.use(express.json({ limit: '2mb' }));
 
   // Healthcheck
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, timestamp: Date.now() });
   });
+
+  // --- DYNAMIC PWA MANIFEST & ICONS (mirrors uploaded app logo for APK / Home Screen) ---
+  app.get('/api/pwa/meta', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ success: true, meta: readPwaBrandingMeta() });
+  });
+
+  app.get('/manifest.webmanifest', (_req, res) => {
+    res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store, must-revalidate');
+    res.json(buildDynamicManifest());
+  });
+
+  const servePwaIcon = (iconKey: string, publicFallbackFile: string, res: Response, immutable: boolean) => {
+    const customPath = getCustomPwaIconPath(iconKey);
+    if (customPath) {
+      res.setHeader('Content-Type', 'image/png');
+      res.setHeader(
+        'Cache-Control',
+        immutable ? 'public, max-age=31536000, immutable' : 'no-cache, must-revalidate'
+      );
+      res.sendFile(customPath);
+      return;
+    }
+    const fallbackPath = path.resolve(process.cwd(), 'public', publicFallbackFile);
+    if (fs.existsSync(fallbackPath)) {
+      res.setHeader('Content-Type', 'image/png');
+      res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+      res.sendFile(fallbackPath);
+      return;
+    }
+    res.status(404).end();
+  };
+
+  const iconFallbackMap: Record<string, string> = {
+    'icon-192.png': 'pwa-192x192.png',
+    'icon-512.png': 'pwa-512x512.png',
+    'icon-maskable-512.png': 'pwa-maskable-512x512.png',
+    'apple-touch-icon.png': 'apple-touch-icon.png',
+  };
+
+  app.get('/api/pwa/:iconName', (req, res) => {
+    const key = String(req.params.iconName || '');
+    if (!ALLOWED_PWA_ICONS.has(key)) {
+      res.status(404).json({ success: false, error: 'Ikon tidak ditemukan.' });
+      return;
+    }
+    const hasVersion = Boolean(req.query.v);
+    servePwaIcon(key, iconFallbackMap[key] || 'pwa-192x192.png', res, hasVersion);
+  });
+
+  // Also intercept legacy static icon paths so already-cached browsers/WebAPKs get updated logo
+  app.get('/pwa-192x192.png', (_req, res) => servePwaIcon('icon-192.png', 'pwa-192x192.png', res, false));
+  app.get('/pwa-512x512.png', (_req, res) => servePwaIcon('icon-512.png', 'pwa-512x512.png', res, false));
+  app.get('/pwa-maskable-512x512.png', (_req, res) =>
+    servePwaIcon('icon-maskable-512.png', 'pwa-maskable-512x512.png', res, false)
+  );
+  app.get('/apple-touch-icon.png', (_req, res) =>
+    servePwaIcon('apple-touch-icon.png', 'apple-touch-icon.png', res, false)
+  );
 
   // --- AUTH ROUTES ---
   app.get('/api/auth/admin-status', (_req, res) => {

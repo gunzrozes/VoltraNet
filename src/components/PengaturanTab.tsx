@@ -805,7 +805,7 @@ export const PengaturanTab: React.FC<PengaturanTabProps> = ({
                   )}
                 </div>
                 <p className="text-[10px] theme-text-muted leading-tight">
-                  PNG/JPG/WebP/SVG · Otomatis dikompres HD (maks. 256px)
+                  PNG/JPG/WebP/SVG · Otomatis disinkronkan ke <strong>ikon APK/PWA</strong> &amp; favicon. Jika sudah terpasang di HP, hapus lalu pasang ulang agar ikon di layar utama langsung berganti.
                 </p>
               </div>
             </div>

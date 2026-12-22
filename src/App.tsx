@@ -46,6 +46,7 @@ import {
 } from './lib/googleSheets';
 import { SheetsSyncConfig } from './components/GoogleSheetsPanel';
 import { BrandLogo } from './components/BrandLogo';
+import { applyClientHeadBranding, syncPwaBrandingToServer } from './lib/pwaBranding';
 import { authorizedFetch, isNightTimeForAutoDark } from './lib/utils';
 
 function computeSheetsSnapshotHash(data: SheetSyncPayload): string {
@@ -263,6 +264,48 @@ function MainApplication() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
+  const lastPwaSyncKeyRef = useRef<string>('');
+  const pwaVersionRef = useRef<number | undefined>(undefined);
+
+  // Sync browser tab title, favicon, apple-touch-icon & manifest URL with uploaded logo
+  useEffect(() => {
+    applyClientHeadBranding(config.appName, config.logoUrl, pwaVersionRef.current);
+  }, [config.appName, config.logoUrl]);
+
+  // Fetch initial server PWA icon version on mount so manifest/favicon URLs stay cache-busted
+  useEffect(() => {
+    fetch('/api/pwa/meta', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (json?.success && json.meta?.version) {
+          pwaVersionRef.current = Number(json.meta.version);
+          applyClientHeadBranding(config.appName, config.logoUrl, pwaVersionRef.current);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  // Automatically push custom logo & appName PNG icons (192/512/maskable/apple-touch) to server manifest
+  useEffect(() => {
+    if (!authReady || !isAuthenticated) return;
+    const key = `${config.appName.trim()}::${config.logoUrl.length}::${config.logoUrl.slice(0, 48)}::${config.logoUrl.slice(-24)}`;
+    if (lastPwaSyncKeyRef.current === key) return;
+
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await syncPwaBrandingToServer(config.appName, config.logoUrl, sessionToken);
+        lastPwaSyncKeyRef.current = key;
+        if (res.meta?.version) {
+          pwaVersionRef.current = res.meta.version;
+          applyClientHeadBranding(config.appName, config.logoUrl, res.meta.version);
+        }
+      } catch (err) {
+        console.warn('PWA branding sync warning:', err);
+      }
+    }, 600);
+
+    return () => window.clearTimeout(timer);
+  }, [authReady, isAuthenticated, config.appName, config.logoUrl, sessionToken]);
 
   // Global Ctrl+K / Cmd+K shortcut for Command Palette
   useEffect(() => {
@@ -1094,7 +1137,7 @@ function MainApplication() {
       <>
         {toastOverlay}
         <OfflineIndicator />
-        <PWAInstallPopup appName={config.appName} />
+        <PWAInstallPopup appName={config.appName} logoUrl={config.logoUrl} />
         <LoginView
           appName={config.appName}
           logoUrl={config.logoUrl}
@@ -1119,7 +1162,7 @@ function MainApplication() {
       <InteractiveParticleBackground isDark={isDarkActive} themeKey={config.theme} density="subtle" />
       {toastOverlay}
       <OfflineIndicator />
-      <PWAInstallPopup appName={config.appName} />
+      <PWAInstallPopup appName={config.appName} logoUrl={config.logoUrl} />
 
       {/* Desktop Sidebar */}
       <aside
@@ -1289,7 +1332,7 @@ function MainApplication() {
                 })}
               </nav>
               <div className="space-y-2 pb-[env(safe-area-inset-bottom)]">
-                <PWAInstallButton appName={config.appName} />
+                <PWAInstallButton appName={config.appName} logoUrl={config.logoUrl} />
                 <button
                   type="button"
                   onClick={handleLogout}
@@ -1403,7 +1446,7 @@ function MainApplication() {
               onNavigateTab={switchTab}
             />
 
-            <PWAInstallButton appName={config.appName} compact />
+            <PWAInstallButton appName={config.appName} logoUrl={config.logoUrl} compact />
 
             <motion.button
               type="button"
