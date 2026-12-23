@@ -18,7 +18,122 @@ import {
   TabId,
   TicketRecord,
 } from '../types/billing';
-import { authorizedFetch, getUnpaidMonthsUntilNow, safeParseJsonResponse } from '../lib/utils';
+import {
+  authorizedFetch,
+  formatRupiah,
+  getUnpaidMonthsUntilNow,
+  safeParseJsonResponse,
+} from '../lib/utils';
+
+function buildLocalAssistantReply(
+  question: string,
+  appName: string,
+  clients: ClientRecord[],
+  tickets: TicketRecord[],
+  telemetry: MikroTikTelemetry
+): string {
+  const q = question.toLowerCase();
+
+  // 1. Overdue / billing priority
+  if (
+    q.includes('nunggak') ||
+    q.includes('tagih') ||
+    q.includes('tunggak') ||
+    q.includes('bayar') ||
+    q.includes('lunas') ||
+    q.includes('urut')
+  ) {
+    const overdue = clients
+      .map((c) => {
+        const unpaid = getUnpaidMonthsUntilNow(c);
+        return { client: c, unpaid, debt: unpaid.length * (Number(c.price) || 0) };
+      })
+      .filter((x) => x.unpaid.length > 0)
+      .sort((a, b) => b.unpaid.length - a.unpaid.length || b.debt - a.debt);
+
+    if (overdue.length === 0) {
+      return `✅ Mantap! Saat ini tidak ada pelanggan yang tercatat menunggak dari total ${clients.length} pelanggan di ${appName}.\n\n(Mode lokal aktif — di GitHub Pages fitur AI server & kontrol MikroTik langsung tidak tersedia karena tidak ada backend Node.js.)`;
+    }
+
+    const totalDebt = overdue.reduce((s, x) => s + x.debt, 0);
+    const lines = overdue.slice(0, 10).map((x, idx) => {
+      const flag = x.client.isIsolated ? ' [ISOLIR]' : '';
+      return `${idx + 1}. ${x.client.name} (${x.client.id})${flag} — ${x.unpaid.length} bln (${x.unpaid.slice(0, 3).join(', ')}${x.unpaid.length > 3 ? '...' : ''}) · ${formatRupiah(x.debt)}`;
+    });
+
+    return [
+      `📋 Prioritas Penagihan Live (${overdue.length} klien menunggak, total ${formatRupiah(totalDebt)}):`,
+      ...lines,
+      overdue.length > 10 ? `...dan ${overdue.length - 10} pelanggan lainnya di tab Database Klien.` : '',
+      '',
+      'Saran urutan: dahulukan klien dengan bulan tunggakan terbanyak (≥2 bulan), kirim pengingat WA dari tab Broadcast/Dashboard, lalu jadwalkan isolir bila melewati jatuh tempo.',
+      '(Dijawab otomatis dari data lokal browser karena hosting statis GitHub Pages tidak menjalankan server AI.)',
+    ]
+      .filter(Boolean)
+      .join('\n');
+  }
+
+  // 2. Tickets / outage
+  if (q.includes('tiket') || q.includes('gangguan') || q.includes('loss') || q.includes('putus') || q.includes('komplain')) {
+    const open = tickets.filter((t) => t.status !== 'Selesai');
+    if (open.length === 0) {
+      return `✅ Tidak ada tiket gangguan yang sedang terbuka saat ini (total riwayat: ${tickets.length} tiket).\n\n(Dijawab dari data lokal browser.)`;
+    }
+    const lines = open.slice(0, 8).map(
+      (t, i) => `${i + 1}. [${t.status}] ${t.ticketId} — ${t.clientName} (${t.jenisKeluhan}): ${t.keterangan}`
+    );
+    return [
+      `🛠 Tiket Gangguan Aktif (${open.length} tiket):`,
+      ...lines,
+      '',
+      'Prioritaskan keluhan Loss Merah / Kabel Putus lebih dulu, lalu kabari pelanggan lewat tombol WA di tab Tiket Gangguan.',
+    ].join('\n');
+  }
+
+  // 3. Push NAT / MikroTik connection
+  if (q.includes('push') || q.includes('nat') || q.includes('ip publik') || q.includes('hubungkan mikrotik')) {
+    return [
+      '🔌 Cara Hubungkan MikroTik Push NAT Tanpa IP Publik:',
+      '1. Buka aplikasi melalui URL server Node.js (URL Publish AI Studio), bukan GitHub Pages.',
+      '2. Masuk ke tab Pengaturan → Integrasi MikroTik → pilih mode Push Agent.',
+      '3. Salin script Scheduler RouterOS yang dibuat otomatis, lalu tempel ke New Terminal Winbox.',
+      '4. Router akan mengirim data CPU/RAM/trafik keluar ke server secara berkala meski tanpa IP publik.',
+    ].join('\n');
+  }
+
+  // 4. Simple Queue / PCQ
+  if (q.includes('queue') || q.includes('pcq') || q.includes('bandwidth') || q.includes('lemot') || q.includes('lambat')) {
+    return [
+      '⚡ Tips Optimasi Simple Queue & PCQ MikroTik:',
+      '1. Gunakan Queue Type PCQ (upload: src-address, download: dst-address) agar bandwidth terbagi adil saat jam sibuk.',
+      '2. Pastikan FastTrack dimatikan atau kecualikan subnet pelanggan yang dilimit Simple Queue.',
+      '3. Set Parent Queue sesuai kapasitas ISP utama (mis. 90% dari speed real) agar antrian efektif.',
+      '4. Pisahkan limit trafik game/DNS prioritas tinggi dari unduhan besar.',
+    ].join('\n');
+  }
+
+  // 5. Google Sheets & logo
+  if (q.includes('sheet') || q.includes('sync') || q.includes('sinkron') || q.includes('logo')) {
+    return [
+      '📊 Sinkronisasi 2 Arah Google Sheets & Logo:',
+      '• Auto-sync bekerja di browser langsung lewat Google OAuth (bisa jalan di GitHub Pages selama domain sudah diizinkan di Google Cloud Console).',
+      '• Pastikan kolom ID tidak mengandung spasi/simbol aneh (aplikasi sudah merapikan otomatis dan menampilkan baris mana yang gagal).',
+      '• Untuk logo bisnis di portal publik HP lain, gunakan URL HTTPS publik di Pengaturan Branding agar cepat dimuat.',
+    ].join('\n');
+  }
+
+  // Default live summary
+  const overdueCount = clients.filter((c) => getUnpaidMonthsUntilNow(c).length > 0).length;
+  const openTicketsCount = tickets.filter((t) => t.status !== 'Selesai').length;
+  return [
+    `ℹ️ Ringkasan Live ${appName} (Mode Lokal):`,
+    `• Total Pelanggan: ${clients.length} (${overdueCount} menunggak)`,
+    `• Tiket Gangguan Aktif: ${openTicketsCount}`,
+    `• Status Router: ${telemetry.isConnected ? `ONLINE (CPU ${telemetry.cpu}%)` : 'Offline'}`,
+    '',
+    'Hosting GitHub Pages hanya bersifat statis (HTTP 405 untuk /api/ai/assistant & /api/mikrotik/*). Kamu tetap bisa bertanya soal daftar nunggak, tiket gangguan, panduan Push NAT, PCQ, atau Google Sheets di sini. Untuk chat AI penuh & eksekusi MikroTik langsung, buka lewat URL Publish AI Studio.',
+  ].join('\n');
+}
 
 interface AiAssistantDrawerProps {
   config: AppConfig;
@@ -156,15 +271,23 @@ export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
         { id: `m-${Date.now()}`, role: 'model', text: answerText },
       ]);
     } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      const isStaticHost =
+        msg.includes('HTTP 405') ||
+        msg.includes('statis') ||
+        msg.includes('GitHub Pages') ||
+        msg.includes('404');
+      const fallbackText = isStaticHost
+        ? buildLocalAssistantReply(q, config.appName, clients, tickets, telemetry)
+        : msg
+        ? `Maaf, terjadi kendala: ${msg}`
+        : 'Maaf, asisten sedang tidak dapat dihubungi.';
       setMessages((prev) => [
         ...prev,
         {
           id: `err-${Date.now()}`,
           role: 'model',
-          text:
-            err instanceof Error
-              ? `Maaf, terjadi kendala: ${err.message}`
-              : 'Maaf, asisten sedang tidak dapat dihubungi.',
+          text: fallbackText,
         },
       ]);
     } finally {
