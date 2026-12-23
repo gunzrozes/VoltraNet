@@ -41,12 +41,38 @@ import {
 } from './lib/firebase';
 import {
   SheetsApiError,
+  SheetPullResult,
+  SheetSanitizedId,
+  SheetSyncFailure,
   SheetSyncPayload,
   createBillingSpreadsheet,
   pullAllDataFromSheet,
   pushAllDataToSheet,
   verifyAndEnsureTabs,
 } from './lib/googleSheets';
+
+function formatSheetFailureSummary(items: SheetSyncFailure[]): string {
+  if (items.length === 0) return '';
+  const shown = items
+    .slice(0, 3)
+    .map((item) => {
+      const reasonPart = item.reason ? ` - ${item.reason}` : '';
+      return `${item.tab} baris ${item.row} (ID: "${item.id}"${reasonPart})`;
+    })
+    .join(', ');
+  const rest = items.length > 3 ? `, +${items.length - 3} lainnya` : '';
+  return `${shown}${rest}`;
+}
+
+function formatSanitizedIdSummary(items: SheetSanitizedId[]): string {
+  if (items.length === 0) return '';
+  const shown = items
+    .slice(0, 2)
+    .map((item) => `${item.tab} baris ${item.row}: "${item.originalId}" → "${item.cleanedId}"`)
+    .join(', ');
+  const rest = items.length > 2 ? `, +${items.length - 2} lainnya` : '';
+  return `${shown}${rest}`;
+}
 import { SheetsSyncConfig } from './components/GoogleSheetsPanel';
 import { BrandLogo } from './components/BrandLogo';
 import { MobileSplashScreen } from './components/MobileSplashScreen';
@@ -676,6 +702,7 @@ function MainApplication() {
   const sheetsTimerRef = useRef<number | null>(null);
   const sheetsBusyRef = useRef<boolean>(false);
   const lastSyncedHashRef = useRef<string>('');
+  const lastAutoPullFailureSigRef = useRef<string>('');
   const sheetsConfigRef = useRef<SheetsSyncConfig>(sheetsConfig);
   const localDataRef = useRef<SheetSyncPayload>({ clients, tickets, expenses, odps });
 
@@ -744,10 +771,17 @@ function MainApplication() {
   );
 
   const applyPulledSheetData = useCallback(
-    async (data: SheetSyncPayload): Promise<{ changed: number; failed: number }> => {
+    async (
+      data: SheetPullResult
+    ): Promise<{
+      changed: number;
+      failed: number;
+      failedItems: SheetSyncFailure[];
+      sanitizedIds: SheetSanitizedId[];
+    }> => {
       const current = localDataRef.current;
       let changed = 0;
-      let failed = 0;
+      const failedItems: SheetSyncFailure[] = [...(data.skippedInvalidRows || [])];
 
       const normClient = (c: ClientRecord) =>
         JSON.stringify({
@@ -774,8 +808,13 @@ function MainApplication() {
           try {
             await saveClient(c);
             changed++;
-          } catch {
-            failed++;
+          } catch (err) {
+            failedItems.push({
+              tab: 'Pelanggan',
+              row: data.rowNumbers?.clients?.[c.id] || 0,
+              id: c.id,
+              reason: err instanceof Error ? err.message.slice(0, 80) : 'Ditolak database',
+            });
           }
         }
       }
@@ -798,8 +837,13 @@ function MainApplication() {
           try {
             await saveTicket(t);
             changed++;
-          } catch {
-            failed++;
+          } catch (err) {
+            failedItems.push({
+              tab: 'Tiket',
+              row: data.rowNumbers?.tickets?.[t.ticketId] || 0,
+              id: t.ticketId,
+              reason: err instanceof Error ? err.message.slice(0, 80) : 'Ditolak database',
+            });
           }
         }
       }
@@ -818,8 +862,13 @@ function MainApplication() {
           try {
             await saveExpense(e);
             changed++;
-          } catch {
-            failed++;
+          } catch (err) {
+            failedItems.push({
+              tab: 'Pengeluaran',
+              row: data.rowNumbers?.expenses?.[e.id] || 0,
+              id: e.id,
+              reason: err instanceof Error ? err.message.slice(0, 80) : 'Ditolak database',
+            });
           }
         }
       }
@@ -840,13 +889,23 @@ function MainApplication() {
           try {
             await saveOdp(o);
             changed++;
-          } catch {
-            failed++;
+          } catch (err) {
+            failedItems.push({
+              tab: 'ODP',
+              row: data.rowNumbers?.odps?.[o.id] || 0,
+              id: o.id,
+              reason: err instanceof Error ? err.message.slice(0, 80) : 'Ditolak database',
+            });
           }
         }
       }
 
-      return { changed, failed };
+      return {
+        changed,
+        failed: failedItems.length,
+        failedItems,
+        sanitizedIds: data.sanitizedIds || [],
+      };
     },
     [saveClient, saveTicket, saveExpense, saveOdp]
   );
@@ -1016,18 +1075,24 @@ function MainApplication() {
       const syncedHash = computeSheetsSnapshotHash(data);
       if (result.failed === 0) {
         lastSyncedHashRef.current = syncedHash;
+        lastAutoPullFailureSigRef.current = '';
+        setSheetsError(null);
       }
       const syncedAt = new Date().toLocaleTimeString('id-ID');
       persistSheetsMeta({ ...cfg, lastSyncAt: syncedAt, lastSyncDir: 'pull' });
+      const cleanedNote =
+        result.sanitizedIds.length > 0
+          ? ` ID dirapikan: ${formatSanitizedIdSummary(result.sanitizedIds)}.`
+          : '';
       if (result.failed > 0) {
-        notify(
-          'warning',
-          `Tarik selesai: ${result.changed} diperbarui, ${result.failed} baris gagal disimpan (cek ID pelanggan tanpa spasi).`
-        );
+        const failDetail = formatSheetFailureSummary(result.failedItems);
+        const msg = `Tarik selesai: ${result.changed} diperbarui, ${result.failed} gagal disimpan (${failDetail}).${cleanedNote}`;
+        setSheetsError(msg);
+        notify('warning', msg);
       } else {
         notify(
           'success',
-          `Tersinkron dari Sheets: ${result.changed} perubahan diterapkan (${data.clients.length} klien).`
+          `Tersinkron dari Sheets: ${result.changed} perubahan diterapkan (${data.clients.length} klien).${cleanedNote}`
         );
       }
     } catch (err) {
@@ -1122,20 +1187,41 @@ function MainApplication() {
         }
         const remoteHash = computeSheetsSnapshotHash(data);
         const currentHash = computeSheetsSnapshotHash(localDataRef.current);
-        if (remoteHash !== currentHash) {
+        if (remoteHash !== currentHash || (data.skippedInvalidRows?.length || 0) > 0) {
           const result = await applyPulledSheetData(data);
           if (result.failed === 0) {
             lastSyncedHashRef.current = remoteHash;
+            lastAutoPullFailureSigRef.current = '';
+            setSheetsError(null);
           }
-          if (result.changed > 0) {
+          const cleanedNote =
+            result.sanitizedIds.length > 0 && result.changed > 0
+              ? ` ID dirapikan: ${formatSanitizedIdSummary(result.sanitizedIds)}.`
+              : '';
+          if (result.failed > 0) {
+            const failDetail = formatSheetFailureSummary(result.failedItems);
+            const sig = JSON.stringify(result.failedItems.map((f) => [f.tab, f.row, f.id, f.reason]));
+            const warnMsg = `Auto-sync: ${result.failed} baris gagal disimpan — ${failDetail}.`;
+            setSheetsError(warnMsg);
+            if (result.changed > 0) {
+              const syncedAt = new Date().toLocaleTimeString('id-ID');
+              persistSheetsMeta({ ...cfg, lastSyncAt: syncedAt, lastSyncDir: 'pull' });
+            }
+            if (sig !== lastAutoPullFailureSigRef.current) {
+              lastAutoPullFailureSigRef.current = sig;
+              notify('warning', `${warnMsg}${cleanedNote}`);
+            }
+          } else if (result.changed > 0) {
             const syncedAt = new Date().toLocaleTimeString('id-ID');
             persistSheetsMeta({ ...cfg, lastSyncAt: syncedAt, lastSyncDir: 'pull' });
-            notify('info', `Auto-sync: ${result.changed} perubahan dari Google Sheets diterapkan.`);
-          } else if (result.failed > 0) {
-            notify('warning', `Auto-sync: ${result.failed} baris dari Sheets gagal disimpan (pastikan kolom ID valid).`);
+            notify(
+              'info',
+              `Auto-sync: ${result.changed} perubahan dari Google Sheets diterapkan.${cleanedNote}`
+            );
           }
         } else {
           lastSyncedHashRef.current = remoteHash;
+          lastAutoPullFailureSigRef.current = '';
         }
       } catch (err) {
         handleSheetsError(err, 'Gagal memeriksa perubahan di Google Sheets.', true);

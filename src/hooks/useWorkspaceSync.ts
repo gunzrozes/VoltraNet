@@ -679,29 +679,40 @@ export function useWorkspaceSync(
   // --- CRUD HANDLERS (Autosave directly to Firestore + State) ---
   const saveClient = useCallback(
     async (client: ClientRecord) => {
+      const sanitizedClient: ClientRecord = {
+        ...client,
+        id: String(client.id || '').trim().slice(0, 128),
+        name: String(client.name || '').trim().slice(0, 120) || 'Pelanggan',
+        ip: String(client.ip || '').trim().slice(0, 100) || '-',
+        wa: String(client.wa || '').trim().slice(0, 32),
+        tglPasang: String(client.tglPasang || '').trim().slice(0, 32),
+        package: String(client.package || '').trim().slice(0, 120) || 'Home Lite 10 Mbps',
+        price: Math.max(0, Number(client.price) || 0),
+        period: String(client.period || new Date().getFullYear()).trim().slice(0, 16),
+        usedGb: Math.max(0, Number(client.usedGb) || 0),
+        maxUpload: String(client.maxUpload || '10M').trim().slice(0, 32),
+        maxDownload: String(client.maxDownload || '20M').trim().slice(0, 32),
+      };
       setSyncState('saving');
       setClients((prev) => {
-        const exists = prev.some((c) => c.id === client.id);
-        return exists ? prev.map((c) => (c.id === client.id ? client : c)) : [...prev, client];
+        const exists = prev.some((c) => c.id === sanitizedClient.id);
+        return exists
+          ? prev.map((c) => (c.id === sanitizedClient.id ? sanitizedClient : c))
+          : [...prev, sanitizedClient];
       });
       if (!uid) {
         setSyncState('synced-local');
         setLastSyncedAt(new Date().toLocaleTimeString('id-ID'));
         return;
       }
-      const path = `workspaces/${uid}/clients/${client.id}`;
+      const path = `workspaces/${uid}/clients/${sanitizedClient.id}`;
       try {
-        await setDoc(doc(db, 'workspaces', uid, 'clients', client.id), {
-          ...client,
+        await setDoc(doc(db, 'workspaces', uid, 'clients', sanitizedClient.id), {
+          ...sanitizedClient,
           ownerId: uid,
-          name: client.name.slice(0, 120),
-          ip: client.ip.slice(0, 100),
-          wa: (client.wa || '').slice(0, 32),
-          package: client.package.slice(0, 120),
-          price: Number(client.price) || 0,
           updatedAt: serverTimestamp(),
         });
-        await syncPortalInvoice(client, config);
+        await syncPortalInvoice(sanitizedClient, config);
         setSyncState('saved');
         setLastSyncedAt(new Date().toLocaleTimeString('id-ID'));
       } catch (err) {
@@ -736,22 +747,32 @@ export function useWorkspaceSync(
 
   const saveTicket = useCallback(
     async (ticket: TicketRecord) => {
+      const sanitizedTicket: TicketRecord = {
+        ...ticket,
+        ticketId: String(ticket.ticketId || '').trim().slice(0, 128),
+        clientId: String(ticket.clientId || '').trim().slice(0, 128) || '-',
+        clientName: String(ticket.clientName || '').trim().slice(0, 120) || 'Pelanggan',
+        jenisKeluhan: String(ticket.jenisKeluhan || '').trim().slice(0, 100) || 'Lainnya',
+        tglLapor: String(ticket.tglLapor || '').trim().slice(0, 64),
+        keterangan: String(ticket.keterangan || '').slice(0, 1000),
+        solusi: String(ticket.solusi || '').slice(0, 1000),
+      };
       setSyncState('saving');
       setTickets((prev) => {
-        const exists = prev.some((t) => t.ticketId === ticket.ticketId);
-        return exists ? prev.map((t) => (t.ticketId === ticket.ticketId ? ticket : t)) : [ticket, ...prev];
+        const exists = prev.some((t) => t.ticketId === sanitizedTicket.ticketId);
+        return exists
+          ? prev.map((t) => (t.ticketId === sanitizedTicket.ticketId ? sanitizedTicket : t))
+          : [sanitizedTicket, ...prev];
       });
       if (!uid) {
         setSyncState('synced-local');
         return;
       }
-      const path = `workspaces/${uid}/tickets/${ticket.ticketId}`;
+      const path = `workspaces/${uid}/tickets/${sanitizedTicket.ticketId}`;
       try {
-        await setDoc(doc(db, 'workspaces', uid, 'tickets', ticket.ticketId), {
-          ...ticket,
+        await setDoc(doc(db, 'workspaces', uid, 'tickets', sanitizedTicket.ticketId), {
+          ...sanitizedTicket,
           ownerId: uid,
-          keterangan: ticket.keterangan.slice(0, 1000),
-          solusi: (ticket.solusi || '').slice(0, 1000),
           updatedAt: serverTimestamp(),
         });
         setSyncState('saved');
@@ -766,19 +787,29 @@ export function useWorkspaceSync(
 
   const saveExpense = useCallback(
     async (expense: ExpenseRecord) => {
+      const sanitizedExpense: ExpenseRecord = {
+        ...expense,
+        id: String(expense.id || '').trim().slice(0, 128),
+        date: String(expense.date || '').trim().slice(0, 32),
+        desc: String(expense.desc || '').trim().slice(0, 200) || 'Pengeluaran',
+        amount: Math.max(0, Number(expense.amount) || 0),
+      };
       setSyncState('saving');
-      setExpenses((prev) => [...prev, expense]);
+      setExpenses((prev) => {
+        const exists = prev.some((e) => e.id === sanitizedExpense.id);
+        return exists
+          ? prev.map((e) => (e.id === sanitizedExpense.id ? sanitizedExpense : e))
+          : [...prev, sanitizedExpense];
+      });
       if (!uid) {
         setSyncState('synced-local');
         return;
       }
-      const path = `workspaces/${uid}/expenses/${expense.id}`;
+      const path = `workspaces/${uid}/expenses/${sanitizedExpense.id}`;
       try {
-        await setDoc(doc(db, 'workspaces', uid, 'expenses', expense.id), {
-          ...expense,
+        await setDoc(doc(db, 'workspaces', uid, 'expenses', sanitizedExpense.id), {
+          ...sanitizedExpense,
           ownerId: uid,
-          desc: expense.desc.slice(0, 200),
-          amount: Number(expense.amount) || 0,
           updatedAt: serverTimestamp(),
         });
         setSyncState('saved');
@@ -813,19 +844,30 @@ export function useWorkspaceSync(
 
   const saveOdp = useCallback(
     async (odp: OdpNode) => {
+      const sanitizedOdp: OdpNode = {
+        ...odp,
+        id: String(odp.id || '').trim().slice(0, 128),
+        name: String(odp.name || '').trim().slice(0, 120) || 'ODP',
+        lat: Number.isFinite(Number(odp.lat)) ? Number(odp.lat) : -7.9494694,
+        lng: Number.isFinite(Number(odp.lng)) ? Number(odp.lng) : 112.6588612,
+        totalPort: Math.min(256, Math.max(1, Math.round(Number(odp.totalPort) || 8))),
+        usedPort: Math.max(0, Math.round(Number(odp.usedPort) || 0)),
+      };
       setSyncState('saving');
       setOdps((prev) => {
-        const exists = prev.some((o) => o.id === odp.id);
-        return exists ? prev.map((o) => (o.id === odp.id ? odp : o)) : [...prev, odp];
+        const exists = prev.some((o) => o.id === sanitizedOdp.id);
+        return exists
+          ? prev.map((o) => (o.id === sanitizedOdp.id ? sanitizedOdp : o))
+          : [...prev, sanitizedOdp];
       });
       if (!uid) {
         setSyncState('synced-local');
         return;
       }
-      const path = `workspaces/${uid}/odps/${odp.id}`;
+      const path = `workspaces/${uid}/odps/${sanitizedOdp.id}`;
       try {
-        await setDoc(doc(db, 'workspaces', uid, 'odps', odp.id), {
-          ...odp,
+        await setDoc(doc(db, 'workspaces', uid, 'odps', sanitizedOdp.id), {
+          ...sanitizedOdp,
           ownerId: uid,
           updatedAt: serverTimestamp(),
         });

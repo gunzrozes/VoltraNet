@@ -49,6 +49,7 @@ import {
 import { InvoiceModal } from './InvoiceModal';
 import { downloadClientInvoicePdf } from '../lib/invoicePdf';
 import { YearPeriodSelect } from './YearPeriodSelect';
+import { sanitizeSheetId } from '../lib/googleSheets';
 
 interface PelangganTabProps {
   config: AppConfig;
@@ -82,7 +83,9 @@ export const PelangganTab: React.FC<PelangganTabProps> = ({
   notify,
 }) => {
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'Semua' | 'Lunas' | 'Belum Lunas'>('Semua');
+  const [statusFilter, setStatusFilter] = useState<
+    'Semua' | 'Lunas' | 'Nunggak' | 'NunggakBerat' | 'TertundaBulanIni' | 'Isolir'
+  >('Semua');
   const [typeFilter, setTypeFilter] = useState<'Semua' | AccountType>('Semua');
   const [viewMode, setViewMode] = useState<ViewMode>(() => {
     if (typeof window === 'undefined') return 'sheet';
@@ -121,13 +124,25 @@ export const PelangganTab: React.FC<PelangganTabProps> = ({
   }, [clients, selectedYear, currentYearStr]);
 
   // Live KPI metrics
+  const isPastSelectedYear =
+    selectedYear !== 'all' && Number(selectedYear) < new Date().getFullYear();
+
+  useEffect(() => {
+    if (isPastSelectedYear && statusFilter === 'TertundaBulanIni') {
+      setStatusFilter('Nunggak');
+    }
+  }, [isPastSelectedYear, statusFilter]);
+
   const kpi = useMemo(() => {
     let monthlyPotential = 0;
     let totalDebt = 0;
     let onlineCount = 0;
     let isolatedCount = 0;
     let paidThisMonth = 0;
+    let paidFullCount = 0;
     let clientsWithDebt = 0;
+    let heavyDebtCount = 0;
+    let unpaidThisMonthCount = 0;
     let staticCount = 0;
     let pppoeCount = 0;
     let hotspotCount = 0;
@@ -138,10 +153,14 @@ export const PelangganTab: React.FC<PelangganTabProps> = ({
       if (c.isOnline) onlineCount++;
       if (c.isIsolated) isolatedCount++;
       if (c.months?.[curMonthStr] === 'Lunas') paidThisMonth++;
+      else unpaidThisMonthCount++;
       const unpaid = getUnpaidMonthsUntilNow(c);
       if (unpaid.length > 0) {
         clientsWithDebt++;
         totalDebt += unpaid.length * price;
+        if (unpaid.length >= 2) heavyDebtCount++;
+      } else {
+        paidFullCount++;
       }
       if (c.tipeAkun === 'PPPoE') pppoeCount++;
       else if (c.tipeAkun === 'Hotspot') hotspotCount++;
@@ -155,7 +174,10 @@ export const PelangganTab: React.FC<PelangganTabProps> = ({
       onlineCount,
       isolatedCount,
       paidThisMonth,
+      paidFullCount,
       clientsWithDebt,
+      heavyDebtCount,
+      unpaidThisMonthCount,
       staticCount,
       pppoeCount,
       hotspotCount,
@@ -279,11 +301,25 @@ export const PelangganTab: React.FC<PelangganTabProps> = ({
       if (typeFilter !== 'Semua' && c.tipeAkun !== typeFilter) return false;
       const statusBulanIni = c.months?.[curMonthStr] || 'Belum Lunas';
       const unpaid = getUnpaidMonthsUntilNow(c);
-      if (statusFilter === 'Lunas' && statusBulanIni !== 'Lunas') return false;
-      if (statusFilter === 'Belum Lunas' && unpaid.length === 0) return false;
+      if (statusFilter === 'Lunas') {
+        if (isPastSelectedYear ? unpaid.length > 0 : statusBulanIni !== 'Lunas') return false;
+      }
+      if (statusFilter === 'Nunggak' && unpaid.length === 0) return false;
+      if (statusFilter === 'NunggakBerat' && unpaid.length < 2) return false;
+      if (statusFilter === 'TertundaBulanIni' && statusBulanIni === 'Lunas') return false;
+      if (statusFilter === 'Isolir' && !c.isIsolated) return false;
       return true;
     });
-  }, [yearScopedClients, search, statusFilter, typeFilter, curMonthStr]);
+  }, [yearScopedClients, search, statusFilter, typeFilter, curMonthStr, isPastSelectedYear]);
+
+  const filteredDebtTotal = useMemo(
+    () =>
+      filteredClients.reduce((sum, c) => {
+        const unpaid = getUnpaidMonthsUntilNow(c);
+        return sum + unpaid.length * (Number(c.price) || 0);
+      }, 0),
+    [filteredClients]
+  );
 
   const openNewModal = () => {
     const defaultPkg = config.packages[0] || {
@@ -359,9 +395,11 @@ export const PelangganTab: React.FC<PelangganTabProps> = ({
 
   const handleSaveForm = async (e: React.FormEvent) => {
     e.preventDefault();
-    const generatedId = editingOriginalId || formId || autoGenerateClientId(formName, formIp);
+    const rawCandidateId = editingOriginalId || formId || autoGenerateClientId(formName, formIp);
+    const sanitizedIdObj = sanitizeSheetId(rawCandidateId);
+    const generatedId = editingOriginalId ? editingOriginalId : sanitizedIdObj.id;
     if (!formName.trim() || !formIp.trim() || !generatedId) {
-      notify('error', 'Nama Lengkap dan Akun (IP/User) wajib diisi!');
+      notify('error', 'Nama Lengkap, Akun (IP/User), dan ID valid wajib diisi!');
       return;
     }
 
@@ -503,37 +541,74 @@ export const PelangganTab: React.FC<PelangganTabProps> = ({
 
       {/* Live Animated KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        {kpiCards.map((item, idx) => (
-          <motion.div
-            key={item.label}
-            initial={{ opacity: 0, y: 14, scale: 0.97 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            transition={{ duration: 0.32, delay: idx * 0.05, ease: [0.16, 1, 0.3, 1] }}
-            whileHover={{ y: -3, transition: { duration: 0.18 } }}
-            className={`relative overflow-hidden theme-card border theme-border rounded-2xl p-4 bg-gradient-to-br ${item.glow}`}
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <p className="text-[11px] font-bold uppercase tracking-wider theme-text-muted flex items-center gap-1.5">
-                  {item.label}
-                  {item.pulseDot && (
-                    <span className="relative flex h-2 w-2 shrink-0">
-                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                      <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
-                    </span>
-                  )}
-                </p>
-                <p className="text-lg sm:text-xl font-black tracking-tight tabular-nums mt-1 truncate">
-                  {item.value}
-                </p>
+        {kpiCards.map((item, idx) => {
+          const isDebtCard = item.label === 'Total Tunggakan';
+          const isDebtActive =
+            isDebtCard && (statusFilter === 'Nunggak' || statusFilter === 'NunggakBerat');
+          return (
+            <motion.div
+              key={item.label}
+              initial={{ opacity: 0, y: 14, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              transition={{ duration: 0.32, delay: idx * 0.05, ease: [0.16, 1, 0.3, 1] }}
+              whileHover={{ y: -3, transition: { duration: 0.18 } }}
+              onClick={
+                isDebtCard
+                  ? () => setStatusFilter((prev) => (prev === 'Nunggak' ? 'Semua' : 'Nunggak'))
+                  : undefined
+              }
+              role={isDebtCard ? 'button' : undefined}
+              tabIndex={isDebtCard ? 0 : undefined}
+              onKeyDown={
+                isDebtCard
+                  ? (e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setStatusFilter((prev) => (prev === 'Nunggak' ? 'Semua' : 'Nunggak'));
+                      }
+                    }
+                  : undefined
+              }
+              title={
+                isDebtCard ? 'Klik untuk menampilkan pelanggan tertunda / nunggak' : undefined
+              }
+              className={`relative overflow-hidden theme-card border rounded-2xl p-4 bg-gradient-to-br ${item.glow} ${
+                isDebtCard ? 'cursor-pointer select-none' : ''
+              } ${
+                isDebtActive
+                  ? 'border-rose-500 ring-2 ring-rose-500/25'
+                  : 'theme-border'
+              }`}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-bold uppercase tracking-wider theme-text-muted flex items-center gap-1.5">
+                    {item.label}
+                    {item.pulseDot && (
+                      <span className="relative flex h-2 w-2 shrink-0">
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                        <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+                      </span>
+                    )}
+                  </p>
+                  <p className="text-lg sm:text-xl font-black tracking-tight tabular-nums mt-1 truncate">
+                    {item.value}
+                  </p>
+                </div>
+                <div className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${item.accent}`}>
+                  {item.icon}
+                </div>
               </div>
-              <div className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${item.accent}`}>
-                {item.icon}
-              </div>
-            </div>
-            <p className="text-[11px] theme-text-muted mt-2 truncate">{item.sub}</p>
-          </motion.div>
-        ))}
+              <p className="text-[11px] theme-text-muted mt-2 truncate">
+                {isDebtCard
+                  ? isDebtActive
+                    ? 'Filter nunggak aktif · klik reset'
+                    : `${item.sub} · klik filter`
+                  : item.sub}
+              </p>
+            </motion.div>
+          );
+        })}
       </div>
 
       {/* Filter Toolbar + 3-Way Animated View Switch */}
@@ -565,12 +640,33 @@ export const PelangganTab: React.FC<PelangganTabProps> = ({
           )}
           <select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as 'Semua' | 'Lunas' | 'Belum Lunas')}
-            className="flex-1 min-w-[130px] sm:flex-none border theme-border rounded-xl px-3.5 py-2 bg-slate-100 dark:bg-slate-900 text-xs font-semibold cursor-pointer"
+            onChange={(e) =>
+              setStatusFilter(
+                e.target.value as
+                  | 'Semua'
+                  | 'Lunas'
+                  | 'Nunggak'
+                  | 'NunggakBerat'
+                  | 'TertundaBulanIni'
+                  | 'Isolir'
+              )
+            }
+            className="flex-1 min-w-[140px] sm:flex-none border theme-border rounded-xl px-3.5 py-2 bg-slate-100 dark:bg-slate-900 text-xs font-semibold cursor-pointer"
           >
             <option value="Semua">Semua Status</option>
-            <option value="Lunas">Lunas ({curMonthStr})</option>
-            <option value="Belum Lunas">Ada Tunggakan</option>
+            <option value="Nunggak">Tertunda / Nunggak ({kpi.clientsWithDebt})</option>
+            <option value="NunggakBerat">Nunggak ≥ 2 Bln ({kpi.heavyDebtCount})</option>
+            {!isPastSelectedYear && (
+              <option value="TertundaBulanIni">
+                Belum Lunas {curMonthStr} ({kpi.unpaidThisMonthCount})
+              </option>
+            )}
+            <option value="Lunas">
+              {isPastSelectedYear
+                ? `Lunas 12 Bln (${kpi.paidFullCount})`
+                : `Lunas ${curMonthStr} (${kpi.paidThisMonth})`}
+            </option>
+            <option value="Isolir">Isolir ({kpi.isolatedCount})</option>
           </select>
           <select
             value={typeFilter}
@@ -613,6 +709,134 @@ export const PelangganTab: React.FC<PelangganTabProps> = ({
           </div>
         </div>
       </motion.div>
+
+      {/* Quick Overdue / Payment Filter Strip */}
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[11px] font-bold uppercase tracking-wider theme-text-muted mr-1">
+            Filter Cepat ({selectedYear === 'all' ? 'Semua Tahun' : selectedYear}):
+          </span>
+          {(
+            [
+              {
+                id: 'Semua',
+                label: 'Semua',
+                count: kpi.totalClients,
+                activeCls:
+                  'bg-[var(--primary)] text-white border-[var(--primary)] shadow-sm',
+                idleCls: 'theme-card theme-border hover:border-[var(--primary)]/50',
+              },
+              {
+                id: 'Nunggak',
+                label: 'Tertunda / Nunggak',
+                count: kpi.clientsWithDebt,
+                activeCls: 'bg-rose-600 text-white border-rose-600 shadow-sm',
+                idleCls:
+                  kpi.clientsWithDebt > 0
+                    ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/25 hover:bg-rose-500/20'
+                    : 'theme-card theme-border theme-text-muted',
+              },
+              {
+                id: 'NunggakBerat',
+                label: 'Nunggak ≥ 2 Bln',
+                count: kpi.heavyDebtCount,
+                activeCls: 'bg-orange-600 text-white border-orange-600 shadow-sm',
+                idleCls:
+                  kpi.heavyDebtCount > 0
+                    ? 'bg-orange-500/10 text-orange-600 dark:text-orange-400 border-orange-500/25 hover:bg-orange-500/20'
+                    : 'theme-card theme-border theme-text-muted',
+              },
+              ...(!isPastSelectedYear
+                ? [
+                    {
+                      id: 'TertundaBulanIni' as const,
+                      label: `Belum ${curMonthStr}`,
+                      count: kpi.unpaidThisMonthCount,
+                      activeCls: 'bg-amber-600 text-white border-amber-600 shadow-sm',
+                      idleCls:
+                        kpi.unpaidThisMonthCount > 0
+                          ? 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/25 hover:bg-amber-500/20'
+                          : 'theme-card theme-border theme-text-muted',
+                    },
+                  ]
+                : []),
+              {
+                id: 'Lunas',
+                label: isPastSelectedYear ? 'Lunas 12 Bln' : `Lunas ${curMonthStr}`,
+                count: isPastSelectedYear ? kpi.paidFullCount : kpi.paidThisMonth,
+                activeCls: 'bg-emerald-600 text-white border-emerald-600 shadow-sm',
+                idleCls:
+                  'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/25 hover:bg-emerald-500/20',
+              },
+              ...(kpi.isolatedCount > 0 || statusFilter === 'Isolir'
+                ? [
+                    {
+                      id: 'Isolir' as const,
+                      label: 'Isolir',
+                      count: kpi.isolatedCount,
+                      activeCls: 'bg-slate-800 dark:bg-slate-200 text-white dark:text-slate-900 border-slate-800 dark:border-slate-200 shadow-sm',
+                      idleCls:
+                        'bg-slate-500/10 text-slate-700 dark:text-slate-300 border-slate-500/25 hover:bg-slate-500/20',
+                    },
+                  ]
+                : []),
+            ] as const
+          ).map((btn) => {
+            const active = statusFilter === btn.id;
+            return (
+              <button
+                key={btn.id}
+                type="button"
+                onClick={() =>
+                  setStatusFilter((prev) => (prev === btn.id && btn.id !== 'Semua' ? 'Semua' : btn.id))
+                }
+                className={`min-h-[34px] px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
+                  active ? btn.activeCls : btn.idleCls
+                }`}
+              >
+                <span>{btn.label}</span>
+                <span
+                  className={`font-mono text-[11px] tabular-nums px-1.5 py-0.5 rounded-md ${
+                    active ? 'bg-white/20 text-current' : 'bg-black/5 dark:bg-white/10'
+                  }`}
+                >
+                  {btn.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {(statusFilter === 'Nunggak' ||
+          statusFilter === 'NunggakBerat' ||
+          statusFilter === 'TertundaBulanIni') && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border border-rose-500/25 bg-rose-500/[0.07] text-xs">
+            <div className="flex items-center gap-2 text-rose-700 dark:text-rose-300 font-semibold">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>
+                Menampilkan <strong>{filteredClients.length}</strong> pelanggan{' '}
+                {statusFilter === 'NunggakBerat'
+                  ? 'nunggak ≥ 2 bulan'
+                  : statusFilter === 'TertundaBulanIni'
+                  ? `belum lunas bulan ${curMonthStr}`
+                  : 'tertunda / nunggak'}{' '}
+                ({selectedYear === 'all' ? 'semua tahun' : `tahun ${selectedYear}`}) · Total
+                tunggakan:{' '}
+                <strong className="font-mono tabular-nums">
+                  {formatRupiah(filteredDebtTotal)}
+                </strong>
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setStatusFilter('Semua')}
+              className="text-[11px] font-bold px-2.5 py-1 rounded-lg border border-rose-500/30 text-rose-600 dark:text-rose-300 hover:bg-rose-500/15 cursor-pointer whitespace-nowrap"
+            >
+              Reset Filter
+            </button>
+          </div>
+        )}
+      </div>
 
       {/* Active View Body */}
       <AnimatePresence mode="wait">
@@ -1042,7 +1266,11 @@ export const PelangganTab: React.FC<PelangganTabProps> = ({
                             {formatRupiah(totalDebt)}
                           </p>
                           <p className="text-[11px] theme-text-muted tabular-nums">
-                            {unpaid.length === 0 ? 'Aman' : `${unpaid.length} bln belum bayar`}
+                            {unpaid.length === 0
+                              ? 'Aman'
+                              : `${unpaid.length} bln (${unpaid.slice(0, 3).join(', ')}${
+                                  unpaid.length > 3 ? ` +${unpaid.length - 3}` : ''
+                                })`}
                           </p>
                         </div>
                       </div>
@@ -1233,7 +1461,8 @@ export const PelangganTab: React.FC<PelangganTabProps> = ({
                                 <span className="text-emerald-500">Aman</span>
                               ) : (
                                 <span className="text-rose-500">
-                                  {unpaid.length} Bln Tertunggak
+                                  {unpaid.length} Bln ({unpaid.slice(0, 3).join(', ')}
+                                  {unpaid.length > 3 ? ` +${unpaid.length - 3}` : ''})
                                 </span>
                               )}
                             </div>

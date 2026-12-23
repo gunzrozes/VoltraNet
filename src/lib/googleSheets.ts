@@ -12,12 +12,82 @@ import {
 const SHEETS_API_BASE = 'https://sheets.googleapis.com/v4/spreadsheets';
 
 export const SYNC_SHEET_TABS = ['Pelanggan', 'Tiket', 'Pengeluaran', 'ODP'] as const;
+export type SyncSheetTab = (typeof SYNC_SHEET_TABS)[number];
+
+export interface SheetSyncFailure {
+  tab: SyncSheetTab;
+  row: number;
+  id: string;
+  reason?: string;
+}
+
+export interface SheetSanitizedId {
+  tab: SyncSheetTab;
+  row: number;
+  originalId: string;
+  cleanedId: string;
+}
 
 export interface SheetSyncPayload {
   clients: ClientRecord[];
   tickets: TicketRecord[];
   expenses: ExpenseRecord[];
   odps: OdpNode[];
+}
+
+export interface SheetPullResult extends SheetSyncPayload {
+  rowNumbers: {
+    clients: Record<string, number>;
+    tickets: Record<string, number>;
+    expenses: Record<string, number>;
+    odps: Record<string, number>;
+  };
+  sanitizedIds: SheetSanitizedId[];
+  skippedInvalidRows: SheetSyncFailure[];
+}
+
+export function sanitizeSheetId(raw: unknown): {
+  id: string;
+  original: string;
+  wasCleaned: boolean;
+} {
+  const original = String(raw ?? '').trim();
+  if (!original) {
+    return { id: '', original: '', wasCleaned: false };
+  }
+  const cleaned = original
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9_-]+/g, '-')
+    .replace(/-{2,}/g, '-')
+    .replace(/^[-_]+|[-_]+$/g, '')
+    .slice(0, 128);
+  return {
+    id: cleaned,
+    original,
+    wasCleaned: cleaned !== original,
+  };
+}
+
+function makeUniqueSheetId(
+  baseId: string,
+  rowNumber: number,
+  usedIds: Set<string>
+): string {
+  if (!usedIds.has(baseId)) {
+    usedIds.add(baseId);
+    return baseId;
+  }
+  const suffix = `-r${rowNumber}`;
+  let candidate = `${baseId.slice(0, Math.max(1, 128 - suffix.length))}${suffix}`;
+  let counter = 2;
+  while (usedIds.has(candidate)) {
+    const nextSuffix = `-r${rowNumber}-${counter}`;
+    candidate = `${baseId.slice(0, Math.max(1, 128 - nextSuffix.length))}${nextSuffix}`;
+    counter++;
+  }
+  usedIds.add(candidate);
+  return candidate;
 }
 
 export interface LinkedSpreadsheetInfo {
@@ -397,7 +467,7 @@ export async function pushAllDataToSheet(
 export async function pullAllDataFromSheet(
   token: string,
   spreadsheetId: string
-): Promise<SheetSyncPayload> {
+): Promise<SheetPullResult> {
   const encodedId = encodeURIComponent(spreadsheetId);
   const ranges = [
     'Pelanggan!A1:Z500',
@@ -418,6 +488,15 @@ export async function pullAllDataFromSheet(
   const expenseSheet = vr[2]?.values || [];
   const odpSheet = vr[3]?.values || [];
 
+  const sanitizedIds: SheetSanitizedId[] = [];
+  const skippedInvalidRows: SheetSyncFailure[] = [];
+  const rowNumbers: SheetPullResult['rowNumbers'] = {
+    clients: {},
+    tickets: {},
+    expenses: {},
+    odps: {},
+  };
+
   const cHead = clientSheet[0];
   const clientRows = clientSheet.slice(1);
   const cId = findHeaderCol(cHead, ['id'], 0);
@@ -435,36 +514,70 @@ export async function pullAllDataFromSheet(
   const cOnline = findHeaderCol(cHead, ['status online', 'status'], 12);
   const cIsolir = findHeaderCol(cHead, ['isolir'], 13);
 
-  const clients: ClientRecord[] = clientRows
-    .filter((r) => String(r[cId] ?? '').trim() && String(r[cName] ?? '').trim())
-    .map((r) => {
-      const months: Record<string, PaymentStatus> = {};
-      LIST_BULAN.forEach((m, idx) => {
-        const mCol = findHeaderCol(cHead, [m], 14 + idx);
-        const rawVal = String(r[mCol] ?? '').trim().toLowerCase();
-        months[m] = rawVal === 'lunas' ? 'Lunas' : 'Belum Lunas';
+  const usedClientIds = new Set<string>();
+  const clients: ClientRecord[] = [];
+  clientRows.forEach((r, idx) => {
+    const sheetRow = idx + 2;
+    const rawIdVal = String(r[cId] ?? '').trim();
+    const rawNameVal = String(r[cName] ?? '').trim();
+    if (!rawIdVal && !rawNameVal) return;
+    if (!rawIdVal || !rawNameVal) {
+      skippedInvalidRows.push({
+        tab: 'Pelanggan',
+        row: sheetRow,
+        id: rawIdVal || '(kosong)',
+        reason: !rawIdVal ? 'Kolom ID kosong' : 'Kolom Nama kosong',
       });
-      const tipeRaw = String(r[cTipe] ?? '').trim();
-      const tipeAkun: AccountType =
-        tipeRaw === 'PPPoE' || tipeRaw === 'Hotspot' ? tipeRaw : 'Static';
-      return {
-        id: String(r[cId] ?? '').trim(),
-        name: String(r[cName] ?? '').trim(),
-        ip: String(r[cIp] ?? '-').trim(),
-        tipeAkun,
-        wa: normalizeWaFromSheet(r[cWa]),
-        tglPasang: formatSheetDateValue(r[cTgl]),
-        package: String(r[cPkg] ?? 'Home Lite 10 Mbps').trim(),
-        price: Math.max(0, Math.round(parseFlexibleNumber(r[cPrice]))),
-        period: String(r[cPeriod] ?? new Date().getFullYear()).trim(),
-        usedGb: Math.max(0, parseFlexibleNumber(r[cUsed])),
-        maxUpload: String(r[cUp] ?? '10M').trim(),
-        maxDownload: String(r[cDown] ?? '20M').trim(),
-        isOnline: String(r[cOnline] ?? 'ONLINE').trim().toUpperCase() !== 'OFFLINE',
-        isIsolated: String(r[cIsolir] ?? '').trim().toUpperCase() === 'YA',
-        months,
-      };
+      return;
+    }
+    const san = sanitizeSheetId(rawIdVal);
+    if (!san.id) {
+      skippedInvalidRows.push({
+        tab: 'Pelanggan',
+        row: sheetRow,
+        id: rawIdVal,
+        reason: 'ID hanya berisi simbol tanpa huruf/angka',
+      });
+      return;
+    }
+    const finalId = makeUniqueSheetId(san.id, sheetRow, usedClientIds);
+    if (san.wasCleaned || finalId !== san.original) {
+      sanitizedIds.push({
+        tab: 'Pelanggan',
+        row: sheetRow,
+        originalId: san.original,
+        cleanedId: finalId,
+      });
+    }
+    rowNumbers.clients[finalId] = sheetRow;
+
+    const months: Record<string, PaymentStatus> = {};
+    LIST_BULAN.forEach((m, mIdx) => {
+      const mCol = findHeaderCol(cHead, [m], 14 + mIdx);
+      const rawVal = String(r[mCol] ?? '').trim().toLowerCase();
+      months[m] = rawVal === 'lunas' ? 'Lunas' : 'Belum Lunas';
     });
+    const tipeRaw = String(r[cTipe] ?? '').trim();
+    const tipeAkun: AccountType =
+      tipeRaw === 'PPPoE' || tipeRaw === 'Hotspot' ? tipeRaw : 'Static';
+    clients.push({
+      id: finalId,
+      name: rawNameVal.slice(0, 120),
+      ip: (String(r[cIp] ?? '').trim() || '-').slice(0, 100),
+      tipeAkun,
+      wa: normalizeWaFromSheet(r[cWa]).slice(0, 32),
+      tglPasang: formatSheetDateValue(r[cTgl]).slice(0, 32),
+      package: (String(r[cPkg] ?? '').trim() || 'Home Lite 10 Mbps').slice(0, 120),
+      price: Math.max(0, Math.round(parseFlexibleNumber(r[cPrice]))),
+      period: (String(r[cPeriod] ?? '').trim() || String(new Date().getFullYear())).slice(0, 16),
+      usedGb: Math.max(0, parseFlexibleNumber(r[cUsed])),
+      maxUpload: (String(r[cUp] ?? '').trim() || '10M').slice(0, 32),
+      maxDownload: (String(r[cDown] ?? '').trim() || '20M').slice(0, 32),
+      isOnline: String(r[cOnline] ?? 'ONLINE').trim().toUpperCase() !== 'OFFLINE',
+      isIsolated: String(r[cIsolir] ?? '').trim().toUpperCase() === 'YA',
+      months,
+    });
+  });
 
   const tHead = ticketSheet[0];
   const ticketRows = ticketSheet.slice(1);
@@ -477,23 +590,57 @@ export async function pullAllDataFromSheet(
   const tKet = findHeaderCol(tHead, ['keterangan'], 6);
   const tSol = findHeaderCol(tHead, ['solusi'], 7);
 
-  const tickets: TicketRecord[] = ticketRows
-    .filter((r) => String(r[tId] ?? '').trim() && String(r[tCname] ?? '').trim())
-    .map((r) => {
-      const stRaw = String(r[tStatus] ?? '').trim();
-      const status: TicketStatus =
-        stRaw === 'Dikerjakan' || stRaw === 'Selesai' ? stRaw : 'Menunggu';
-      return {
-        ticketId: String(r[tId] ?? '').trim(),
-        clientId: String(r[tCid] ?? '-').trim(),
-        clientName: String(r[tCname] ?? '').trim(),
-        jenisKeluhan: String(r[tJenis] ?? 'Lainnya').trim(),
-        tglLapor: formatSheetDateValue(r[tTgl]),
-        status,
-        keterangan: String(r[tKet] ?? '').trim(),
-        solusi: String(r[tSol] ?? '').trim(),
-      };
+  const usedTicketIds = new Set<string>();
+  const tickets: TicketRecord[] = [];
+  ticketRows.forEach((r, idx) => {
+    const sheetRow = idx + 2;
+    const rawIdVal = String(r[tId] ?? '').trim();
+    const rawNameVal = String(r[tCname] ?? '').trim();
+    if (!rawIdVal && !rawNameVal) return;
+    if (!rawIdVal || !rawNameVal) {
+      skippedInvalidRows.push({
+        tab: 'Tiket',
+        row: sheetRow,
+        id: rawIdVal || '(kosong)',
+        reason: !rawIdVal ? 'Kolom ID Tiket kosong' : 'Kolom Nama Pelanggan kosong',
+      });
+      return;
+    }
+    const san = sanitizeSheetId(rawIdVal);
+    if (!san.id) {
+      skippedInvalidRows.push({
+        tab: 'Tiket',
+        row: sheetRow,
+        id: rawIdVal,
+        reason: 'ID Tiket hanya berisi simbol tanpa huruf/angka',
+      });
+      return;
+    }
+    const finalId = makeUniqueSheetId(san.id, sheetRow, usedTicketIds);
+    if (san.wasCleaned || finalId !== san.original) {
+      sanitizedIds.push({
+        tab: 'Tiket',
+        row: sheetRow,
+        originalId: san.original,
+        cleanedId: finalId,
+      });
+    }
+    rowNumbers.tickets[finalId] = sheetRow;
+
+    const stRaw = String(r[tStatus] ?? '').trim();
+    const status: TicketStatus =
+      stRaw === 'Dikerjakan' || stRaw === 'Selesai' ? stRaw : 'Menunggu';
+    tickets.push({
+      ticketId: finalId,
+      clientId: (String(r[tCid] ?? '').trim() || '-').slice(0, 128),
+      clientName: rawNameVal.slice(0, 120),
+      jenisKeluhan: (String(r[tJenis] ?? '').trim() || 'Lainnya').slice(0, 100),
+      tglLapor: formatSheetDateValue(r[tTgl]).slice(0, 64),
+      status,
+      keterangan: String(r[tKet] ?? '').trim().slice(0, 1000),
+      solusi: String(r[tSol] ?? '').trim().slice(0, 1000),
     });
+  });
 
   const eHead = expenseSheet[0];
   const expenseRows = expenseSheet.slice(1);
@@ -502,14 +649,50 @@ export async function pullAllDataFromSheet(
   const eDesc = findHeaderCol(eHead, ['deskripsi', 'desc', 'keterangan'], 2);
   const eAmt = findHeaderCol(eHead, ['nominal', 'jumlah', 'harga', 'amount'], 3);
 
-  const expenses: ExpenseRecord[] = expenseRows
-    .filter((r) => String(r[eId] ?? '').trim() && String(r[eDesc] ?? '').trim())
-    .map((r) => ({
-      id: String(r[eId] ?? '').trim(),
-      date: formatSheetDateValue(r[eDate]),
-      desc: String(r[eDesc] ?? '').trim(),
+  const usedExpenseIds = new Set<string>();
+  const expenses: ExpenseRecord[] = [];
+  expenseRows.forEach((r, idx) => {
+    const sheetRow = idx + 2;
+    const rawIdVal = String(r[eId] ?? '').trim();
+    const rawDescVal = String(r[eDesc] ?? '').trim();
+    if (!rawIdVal && !rawDescVal) return;
+    if (!rawIdVal || !rawDescVal) {
+      skippedInvalidRows.push({
+        tab: 'Pengeluaran',
+        row: sheetRow,
+        id: rawIdVal || '(kosong)',
+        reason: !rawIdVal ? 'Kolom ID kosong' : 'Kolom Deskripsi kosong',
+      });
+      return;
+    }
+    const san = sanitizeSheetId(rawIdVal);
+    if (!san.id) {
+      skippedInvalidRows.push({
+        tab: 'Pengeluaran',
+        row: sheetRow,
+        id: rawIdVal,
+        reason: 'ID hanya berisi simbol tanpa huruf/angka',
+      });
+      return;
+    }
+    const finalId = makeUniqueSheetId(san.id, sheetRow, usedExpenseIds);
+    if (san.wasCleaned || finalId !== san.original) {
+      sanitizedIds.push({
+        tab: 'Pengeluaran',
+        row: sheetRow,
+        originalId: san.original,
+        cleanedId: finalId,
+      });
+    }
+    rowNumbers.expenses[finalId] = sheetRow;
+
+    expenses.push({
+      id: finalId,
+      date: formatSheetDateValue(r[eDate]).slice(0, 32),
+      desc: rawDescVal.slice(0, 200),
       amount: Math.max(0, Math.round(parseFlexibleNumber(r[eAmt]))),
-    }));
+    });
+  });
 
   const oHead = odpSheet[0];
   const odpRows = odpSheet.slice(1);
@@ -520,16 +703,64 @@ export async function pullAllDataFromSheet(
   const oTot = findHeaderCol(oHead, ['total port', 'totalport'], 4);
   const oUsed = findHeaderCol(oHead, ['port terpakai', 'usedport'], 5);
 
-  const odps: OdpNode[] = odpRows
-    .filter((r) => String(r[oId] ?? '').trim() && String(r[oName] ?? '').trim())
-    .map((r) => ({
-      id: String(r[oId] ?? '').trim(),
-      name: String(r[oName] ?? '').trim(),
-      lat: parseFlexibleNumber(r[oLat]) || -7.9494694,
-      lng: parseFlexibleNumber(r[oLng]) || 112.6588612,
-      totalPort: Math.max(0, Math.round(parseFlexibleNumber(r[oTot]))) || 8,
-      usedPort: Math.max(0, Math.round(parseFlexibleNumber(r[oUsed]))),
-    }));
+  const usedOdpIds = new Set<string>();
+  const odps: OdpNode[] = [];
+  odpRows.forEach((r, idx) => {
+    const sheetRow = idx + 2;
+    const rawIdVal = String(r[oId] ?? '').trim();
+    const rawNameVal = String(r[oName] ?? '').trim();
+    if (!rawIdVal && !rawNameVal) return;
+    if (!rawIdVal || !rawNameVal) {
+      skippedInvalidRows.push({
+        tab: 'ODP',
+        row: sheetRow,
+        id: rawIdVal || '(kosong)',
+        reason: !rawIdVal ? 'Kolom ID ODP kosong' : 'Kolom Nama ODP kosong',
+      });
+      return;
+    }
+    const san = sanitizeSheetId(rawIdVal);
+    if (!san.id) {
+      skippedInvalidRows.push({
+        tab: 'ODP',
+        row: sheetRow,
+        id: rawIdVal,
+        reason: 'ID ODP hanya berisi simbol tanpa huruf/angka',
+      });
+      return;
+    }
+    const finalId = makeUniqueSheetId(san.id, sheetRow, usedOdpIds);
+    if (san.wasCleaned || finalId !== san.original) {
+      sanitizedIds.push({
+        tab: 'ODP',
+        row: sheetRow,
+        originalId: san.original,
+        cleanedId: finalId,
+      });
+    }
+    rowNumbers.odps[finalId] = sheetRow;
 
-  return { clients, tickets, expenses, odps };
+    const rawPort = Math.round(parseFlexibleNumber(r[oTot]));
+    const clampedPort = Math.min(256, Math.max(1, rawPort > 0 ? rawPort : 8));
+    const parsedLat = parseFlexibleNumber(r[oLat]);
+    const parsedLng = parseFlexibleNumber(r[oLng]);
+    odps.push({
+      id: finalId,
+      name: rawNameVal.slice(0, 120),
+      lat: Number.isFinite(parsedLat) && parsedLat !== 0 ? parsedLat : -7.9494694,
+      lng: Number.isFinite(parsedLng) && parsedLng !== 0 ? parsedLng : 112.6588612,
+      totalPort: clampedPort,
+      usedPort: Math.max(0, Math.round(parseFlexibleNumber(r[oUsed]))),
+    });
+  });
+
+  return {
+    clients,
+    tickets,
+    expenses,
+    odps,
+    rowNumbers,
+    sanitizedIds,
+    skippedInvalidRows,
+  };
 }
