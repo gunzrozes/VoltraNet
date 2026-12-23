@@ -785,6 +785,27 @@ export function useWorkspaceSync(
     [uid]
   );
 
+  const deleteTicket = useCallback(
+    async (ticketId: string) => {
+      setSyncState('saving');
+      setTickets((prev) => prev.filter((t) => t.ticketId !== ticketId));
+      if (!uid) {
+        setSyncState('synced-local');
+        return;
+      }
+      const path = `workspaces/${uid}/tickets/${ticketId}`;
+      try {
+        await deleteDoc(doc(db, 'workspaces', uid, 'tickets', ticketId));
+        setSyncState('saved');
+        setLastSyncedAt(new Date().toLocaleTimeString('id-ID'));
+      } catch (err) {
+        setSyncState('error');
+        handleFirestoreError(err, OperationType.DELETE, path);
+      }
+    },
+    [uid]
+  );
+
   const saveExpense = useCallback(
     async (expense: ExpenseRecord) => {
       const sanitizedExpense: ExpenseRecord = {
@@ -1145,6 +1166,7 @@ export function useWorkspaceSync(
     saveClient,
     deleteClient,
     saveTicket,
+    deleteTicket,
     saveExpense,
     deleteExpense,
     saveOdp,

@@ -313,6 +313,7 @@ function MainApplication() {
     saveClient,
     deleteClient,
     saveTicket,
+    deleteTicket,
     saveExpense,
     deleteExpense,
     saveOdp,
@@ -496,6 +497,15 @@ function MainApplication() {
     [saveTicket, logCloudAudit]
   );
 
+  const loggedDeleteTicket = useCallback(
+    async (ticketId: string) => {
+      await deleteTicket(ticketId);
+      logActivity('ticket', `Tiket dihapus`, `ID: ${ticketId}`);
+      void logCloudAudit('ticket', `Tiket dihapus`, `ID: ${ticketId}`);
+    },
+    [deleteTicket, logCloudAudit]
+  );
+
   const loggedSaveExpense = useCallback(
     async (exp: ExpenseRecord) => {
       await saveExpense(exp);
@@ -533,7 +543,7 @@ function MainApplication() {
 
   // Theme & Auto Dark Mode by Time of Day
   const [manualDarkOverride, setManualDarkOverride] = useState<boolean | null>(null);
-  const [isDarkActive, setIsDarkActive] = useState<boolean>(() => isNightTimeForAutoDark());
+  const [isDarkActive, setIsDarkActive] = useState(false);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', config.theme || 'default');
@@ -1470,7 +1480,7 @@ function MainApplication() {
                   <motion.span
                     layoutId="sidebarActivePill"
                     transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                    className="absolute inset-0 rounded-2xl bg-[var(--primary)] shadow-lg shadow-blue-500/25 -z-0"
+                    className="absolute inset-0 rounded-2xl bg-gradient-to-r from-[var(--primary)] via-indigo-500 to-[var(--accent-2)] shadow-lg shadow-blue-500/30 -z-0"
                   />
                 )}
                 <span className="shrink-0 relative z-10">{tab.icon}</span>
@@ -1581,8 +1591,8 @@ function MainApplication() {
                       onClick={() => switchTab(tab.id)}
                       className={`w-full flex items-center gap-3 px-4 py-3 min-h-[46px] rounded-2xl text-xs font-bold transition-all cursor-pointer ${
                         active
-                          ? 'bg-[var(--primary)] text-white shadow'
-                          : 'theme-text-muted hover:bg-slate-500/10'
+                          ? 'bg-gradient-to-r from-[var(--primary)] to-[var(--accent-2)] text-white shadow-md shadow-blue-500/25'
+                          : 'theme-text-muted hover:bg-blue-500/10 hover:text-[var(--primary)]'
                       }`}
                     >
                       <span className="shrink-0">{tab.icon}</span>
@@ -1622,7 +1632,7 @@ function MainApplication() {
         <header className="sticky top-0 z-[45] border-b theme-border bg-white/95 dark:bg-slate-900/95 backdrop-blur-md px-2.5 sm:px-6 pt-[max(0.55rem,env(safe-area-inset-top))] pb-2 flex items-center justify-between gap-1.5 sm:gap-3 overflow-visible shadow-[0_1px_12px_-6px_rgba(15,23,42,0.12)]">
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] bg-gradient-to-r from-transparent via-[var(--primary)]/50 to-transparent"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-gradient-to-r from-blue-500/60 via-cyan-400/70 to-violet-500/60"
           />
           {/* Animated Route Transition Progress Beam */}
           <motion.div
@@ -1632,7 +1642,7 @@ function MainApplication() {
             animate={{ scaleX: [0, 0.72, 1], opacity: [0.95, 0.85, 0] }}
             transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
             style={{ transformOrigin: 'left center' }}
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-gradient-to-r from-blue-500 via-cyan-400 to-indigo-500"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-[2.5px] bg-gradient-to-r from-blue-500 via-cyan-400 to-violet-500"
           />
           <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
             <button
@@ -1790,6 +1800,7 @@ function MainApplication() {
                     onSaveGisClient={saveGisClient}
                     onDeleteGisClient={deleteGisClient}
                     onNavigateTab={switchTab}
+                    pendingProofsCount={pendingProofsCount}
                     notify={notify}
                   />
                 )}
@@ -1836,6 +1847,7 @@ function MainApplication() {
                     availableYears={availableYears}
                     onChangeYear={handleChangeYear}
                     onSaveTicket={loggedSaveTicket}
+                    onDeleteTicket={loggedDeleteTicket}
                     notify={notify}
                   />
                 )}
@@ -1844,6 +1856,7 @@ function MainApplication() {
                   <LaporanTab
                     clients={clients}
                     expenses={expenses}
+                    auditLogs={auditLogs}
                     selectedYear={selectedYear}
                     availableYears={availableYears}
                     onChangeYear={handleChangeYear}
@@ -1922,7 +1935,7 @@ function MainApplication() {
                   <motion.span
                     layoutId="bottomNavActivePill"
                     transition={{ type: 'spring', stiffness: 450, damping: 32 }}
-                    className="absolute inset-0 rounded-xl bg-[color-mix(in_srgb,var(--primary)_12%,transparent)]"
+                    className="absolute inset-0 rounded-xl bg-gradient-to-br from-blue-500/15 via-cyan-400/15 to-violet-500/15 border border-blue-500/20"
                   />
                 )}
                 <span className="shrink-0 relative z-10">{tab.icon}</span>

@@ -124,14 +124,18 @@ export const PaymentProofQueue: React.FC<PaymentProofQueueProps> = ({
           Boolean(config.mikrotik.host);
         if (wasIsolated && canPush) {
           try {
-            const resp = await authorizedFetch('/api/mikrotik/unisolate', sessionToken, {
+            const resp = await authorizedFetch('/api/mikrotik/isolir', sessionToken, {
               method: 'POST',
               body: JSON.stringify({
-                mikrotik: config.mikrotik,
-                client: targetClient,
+                config: config.mikrotik,
+                clientId: targetClient.id,
+                tipeAkun: targetClient.tipeAkun,
+                ipOrUser: targetClient.ip,
+                actionTarget: 'UNISOLIR',
               }),
             });
-            if (resp.ok) {
+            const json = await resp.json().catch(() => null);
+            if (resp.ok && json?.success) {
               unisolatedMsg = ' & isolir MikroTik otomatis dibuka';
               await onLogAudit(
                 'isolir',

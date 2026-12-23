@@ -6,6 +6,8 @@ import {
   Calculator,
   Check,
   CheckCircle2,
+  ClipboardCopy,
+  Download,
   Edit3,
   Eye,
   FileDown,
@@ -101,6 +103,8 @@ export const PelangganTab: React.FC<PelangganTabProps> = ({
   // Inline price editor state for Sheet A–Z view
   const [editingPriceId, setEditingPriceId] = useState<string | null>(null);
   const [editingPriceDraft, setEditingPriceDraft] = useState<string>('');
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const priceInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -321,6 +325,132 @@ export const PelangganTab: React.FC<PelangganTabProps> = ({
     [filteredClients]
   );
 
+  const selectedClients = useMemo(
+    () => filteredClients.filter((c) => selectedIds.includes(c.id)),
+    [filteredClients, selectedIds]
+  );
+  const allFilteredSelected =
+    filteredClients.length > 0 && selectedClients.length === filteredClients.length;
+
+  const toggleSelectId = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const toggleSelectAllFiltered = () => {
+    if (allFilteredSelected) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(filteredClients.map((c) => c.id));
+    }
+  };
+
+  const handleExportFilteredCsv = () => {
+    if (filteredClients.length === 0) {
+      notify('warning', 'Tidak ada data pelanggan pada filter ini untuk diekspor.');
+      return;
+    }
+    const esc = (v: string | number) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const headers = [
+      'ID',
+      'Nama',
+      'Tipe',
+      'Akun/IP',
+      'WhatsApp',
+      'Periode',
+      'Paket',
+      'Harga',
+      'Status Online',
+      'Isolir',
+      'Bulan Belum Lunas',
+      'Total Tunggakan (Rp)',
+      ...LIST_BULAN,
+    ];
+    const rows = filteredClients.map((c) => {
+      const unpaid = getUnpaidMonthsUntilNow(c);
+      const debt = unpaid.length * (Number(c.price) || 0);
+      return [
+        c.id,
+        c.name,
+        c.tipeAkun || 'Static',
+        c.ip,
+        c.wa || '',
+        c.period || currentYearStr,
+        c.package,
+        Number(c.price) || 0,
+        c.isOnline ? 'ONLINE' : 'OFFLINE',
+        c.isIsolated ? 'YA' : 'TIDAK',
+        unpaid.join(' '),
+        debt,
+        ...LIST_BULAN.map((m) => c.months?.[m] || 'Belum Lunas'),
+      ]
+        .map(esc)
+        .join(',');
+    });
+    const yrTag = selectedYear === 'all' ? 'SemuaTahun' : selectedYear;
+    const blob = new Blob([`\uFEFF${headers.map(esc).join(',')}\n${rows.join('\n')}`], {
+      type: 'text/csv;charset=utf-8;',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Pelanggan_${statusFilter}_${yrTag}_${new Date().toISOString().split('T')[0]}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    notify('success', `${filteredClients.length} data pelanggan berhasil diekspor ke CSV.`);
+  };
+
+  const handleCopyDebtSummary = async (list: ClientRecord[]) => {
+    if (list.length === 0) {
+      notify('warning', 'Tidak ada pelanggan untuk disalin.');
+      return;
+    }
+    const header = `📋 *DAFTAR TAGIHAN & TUNGGAKAN (${selectedYear === 'all' ? 'Semua Tahun' : selectedYear})*`;
+    const lines = list.map((c, i) => {
+      const unpaid = getUnpaidMonthsUntilNow(c);
+      const debt = unpaid.length * (Number(c.price) || 0);
+      const detail = unpaid.length > 0 ? `${unpaid.join(', ')} (${formatRupiah(debt)})` : 'Lunas';
+      return `${i + 1}. *${c.name}* (${c.id}) — ${detail}`;
+    });
+    const grandTotal = list.reduce(
+      (sum, c) => sum + getUnpaidMonthsUntilNow(c).length * (Number(c.price) || 0),
+      0
+    );
+    const text = [header, ...lines, `\nTotal Tagihan: *${formatRupiah(grandTotal)}*`].join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      notify('success', `Ringkasan ${list.length} pelanggan berhasil disalin!`);
+    } catch {
+      notify('error', 'Gagal menyalin ke clipboard.');
+    }
+  };
+
+  const handleBulkMarkPaid = async () => {
+    if (selectedClients.length === 0 || bulkBusy) return;
+    setBulkBusy(true);
+    try {
+      for (const c of selectedClients) {
+        await onSaveClient({
+          ...c,
+          isIsolated: false,
+          months: { ...c.months, [curMonthStr]: 'Lunas' },
+        });
+      }
+      notify(
+        'success',
+        `${selectedClients.length} pelanggan ditandai LUNAS bulan ${curMonthStr}!`
+      );
+      setSelectedIds([]);
+    } catch {
+      notify('error', 'Sebagian pelanggan gagal diperbarui.');
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
   const openNewModal = () => {
     const defaultPkg = config.packages[0] || {
       name: 'Home Lite 10 Mbps',
@@ -471,16 +601,16 @@ export const PelangganTab: React.FC<PelangganTabProps> = ({
       value: `${kpi.totalClients}`,
       sub: `${kpi.staticCount} Static · ${kpi.pppoeCount} PPPoE · ${kpi.hotspotCount} Hotspot`,
       icon: <Users className="w-4 h-4" />,
-      accent: 'text-blue-500 bg-blue-500/12 border-blue-500/20',
-      glow: 'from-blue-500/15 via-transparent to-transparent',
+      accent: 'text-white bg-gradient-to-br from-blue-500 to-cyan-500 border-transparent shadow-sm',
+      glow: 'from-sky-50 via-white to-white dark:from-blue-950/35 dark:via-slate-900 dark:to-slate-900',
     },
     {
       label: `Tagihan / Bulan`,
       value: formatRupiah(kpi.monthlyPotential),
       sub: `${kpi.paidThisMonth}/${kpi.totalClients} Lunas bulan ${curMonthStr}`,
       icon: <Wallet className="w-4 h-4" />,
-      accent: 'text-emerald-500 bg-emerald-500/12 border-emerald-500/20',
-      glow: 'from-emerald-500/15 via-transparent to-transparent',
+      accent: 'text-white bg-gradient-to-br from-emerald-500 to-teal-500 border-transparent shadow-sm',
+      glow: 'from-emerald-50 via-white to-white dark:from-emerald-950/35 dark:via-slate-900 dark:to-slate-900',
     },
     {
       label: 'Online / Isolir',
@@ -489,12 +619,12 @@ export const PelangganTab: React.FC<PelangganTabProps> = ({
       icon: kpi.isolatedCount > 0 ? <ShieldAlert className="w-4 h-4" /> : <Wifi className="w-4 h-4" />,
       accent:
         kpi.isolatedCount > 0
-          ? 'text-amber-500 bg-amber-500/12 border-amber-500/20'
-          : 'text-cyan-500 bg-cyan-500/12 border-cyan-500/20',
+          ? 'text-white bg-gradient-to-br from-amber-500 to-orange-500 border-transparent shadow-sm'
+          : 'text-white bg-gradient-to-br from-cyan-500 to-sky-500 border-transparent shadow-sm',
       glow:
         kpi.isolatedCount > 0
-          ? 'from-amber-500/15 via-transparent to-transparent'
-          : 'from-cyan-500/15 via-transparent to-transparent',
+          ? 'from-amber-50 via-white to-white dark:from-amber-950/35 dark:via-slate-900 dark:to-slate-900'
+          : 'from-cyan-50 via-white to-white dark:from-cyan-950/35 dark:via-slate-900 dark:to-slate-900',
       pulseDot: true,
     },
     {
@@ -502,8 +632,8 @@ export const PelangganTab: React.FC<PelangganTabProps> = ({
       value: formatRupiah(kpi.totalDebt),
       sub: kpi.clientsWithDebt === 0 ? 'Tidak ada tunggakan' : `${kpi.clientsWithDebt} klien tertunggak`,
       icon: <AlertCircle className="w-4 h-4" />,
-      accent: 'text-rose-500 bg-rose-500/12 border-rose-500/20',
-      glow: 'from-rose-500/15 via-transparent to-transparent',
+      accent: 'text-white bg-gradient-to-br from-rose-500 to-orange-500 border-transparent shadow-sm',
+      glow: 'from-rose-50 via-white to-white dark:from-rose-950/35 dark:via-slate-900 dark:to-slate-900',
     },
   ];
 
@@ -527,16 +657,26 @@ export const PelangganTab: React.FC<PelangganTabProps> = ({
             Struktur 26 kolom identik Google Sheets — edit harga, status, dan bulan lunas langsung dari tabel.
           </p>
         </div>
-        <motion.button
-          type="button"
-          whileHover={{ scale: 1.03, y: -1 }}
-          whileTap={{ scale: 0.96 }}
-          onClick={openNewModal}
-          className="shimmer-btn px-4 py-2.5 rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0 shadow-lg shadow-blue-600/20"
-        >
-          <UserPlus className="w-4 h-4 relative z-10" />
-          <span className="relative z-10">Tambah Klien</span>
-        </motion.button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={handleExportFilteredCsv}
+            className="px-3.5 py-2.5 rounded-xl border theme-border bg-white dark:bg-slate-900 hover:bg-emerald-50 dark:hover:bg-slate-800 text-emerald-700 dark:text-emerald-400 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shadow-xs"
+            title="Ekspor data pelanggan sesuai filter aktif ke CSV"
+          >
+            <Download className="w-4 h-4" /> Export CSV
+          </button>
+          <motion.button
+            type="button"
+            whileHover={{ scale: 1.03, y: -1 }}
+            whileTap={{ scale: 0.96 }}
+            onClick={openNewModal}
+            className="shimmer-btn px-4 py-2.5 rounded-xl bg-gradient-to-r from-[var(--primary)] to-[var(--accent-2)] hover:opacity-95 text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0 shadow-lg shadow-blue-600/25"
+          >
+            <UserPlus className="w-4 h-4 relative z-10" />
+            <span className="relative z-10">Tambah Klien</span>
+          </motion.button>
+        </div>
       </motion.div>
 
       {/* Live Animated KPI Strip */}
@@ -827,13 +967,56 @@ export const PelangganTab: React.FC<PelangganTabProps> = ({
                 </strong>
               </span>
             </div>
-            <button
-              type="button"
-              onClick={() => setStatusFilter('Semua')}
-              className="text-[11px] font-bold px-2.5 py-1 rounded-lg border border-rose-500/30 text-rose-600 dark:text-rose-300 hover:bg-rose-500/15 cursor-pointer whitespace-nowrap"
-            >
-              Reset Filter
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void handleCopyDebtSummary(filteredClients)}
+                className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer whitespace-nowrap inline-flex items-center gap-1"
+              >
+                <ClipboardCopy className="w-3.5 h-3.5" /> Salin Daftar Nunggak
+              </button>
+              <button
+                type="button"
+                onClick={() => setStatusFilter('Semua')}
+                className="text-[11px] font-bold px-2.5 py-1 rounded-lg border border-rose-500/30 text-rose-600 dark:text-rose-300 hover:bg-rose-500/15 cursor-pointer whitespace-nowrap"
+              >
+                Reset Filter
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Multi-Select Bulk Action Bar */}
+        {selectedClients.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-2.5 rounded-2xl bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-600 text-white shadow-lg shadow-blue-500/20">
+            <span className="text-xs font-extrabold tabular-nums">
+              {selectedClients.length} pelanggan dipilih
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={bulkBusy}
+                onClick={() => void handleBulkMarkPaid()}
+                className="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 whitespace-nowrap"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                {bulkBusy ? 'Memproses...' : `Lunasi ${curMonthStr}`}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleCopyDebtSummary(selectedClients)}
+                className="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              >
+                <ClipboardCopy className="w-3.5 h-3.5" /> Salin Ringkasan
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedIds([])}
+                className="px-2.5 py-1.5 rounded-xl bg-black/20 hover:bg-black/30 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+              >
+                Batal Pilih
+              </button>
+            </div>
           </div>
         )}
       </div>
@@ -864,11 +1047,22 @@ export const PelangganTab: React.FC<PelangganTabProps> = ({
                 <table className="w-full text-left text-xs whitespace-nowrap border-collapse">
                   <thead>
                     <tr className="bg-slate-900 text-slate-100 border-b border-slate-700/80">
-                      <th className="sticky left-0 z-20 bg-slate-900 px-3 py-2.5 font-bold uppercase tracking-wider text-[10px] min-w-[126px] border-r border-slate-800">
-                        <span className="block text-[9px] font-mono text-slate-400">A</span>
-                        ID
+                      <th className="sticky left-0 z-20 bg-slate-900 px-3 py-2.5 font-bold uppercase tracking-wider text-[10px] min-w-[144px] border-r border-slate-800">
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={allFilteredSelected}
+                            onChange={toggleSelectAllFiltered}
+                            aria-label="Pilih semua pelanggan"
+                            className="w-3.5 h-3.5 rounded accent-emerald-500 cursor-pointer shrink-0"
+                          />
+                          <div>
+                            <span className="block text-[9px] font-mono text-slate-400">A</span>
+                            ID
+                          </div>
+                        </div>
                       </th>
-                      <th className="sticky left-[126px] z-20 bg-slate-900 px-3 py-2.5 font-bold uppercase tracking-wider text-[10px] min-w-[140px] border-r border-slate-700 sticky-shadow-left">
+                      <th className="sticky left-[144px] z-20 bg-slate-900 px-3 py-2.5 font-bold uppercase tracking-wider text-[10px] min-w-[140px] border-r border-slate-700 sticky-shadow-left">
                         <span className="block text-[9px] font-mono text-slate-400">B</span>
                         Nama
                       </th>
@@ -965,11 +1159,20 @@ export const PelangganTab: React.FC<PelangganTabProps> = ({
                             className="group hover:bg-blue-500/[0.04] dark:hover:bg-blue-500/[0.08] transition-colors"
                           >
                             {/* A: ID (sticky) */}
-                            <td className="sticky left-0 z-10 bg-white dark:bg-slate-950 group-hover:bg-blue-50/70 dark:group-hover:bg-slate-900 transition-colors px-3 py-2.5 font-mono font-bold text-[11px] text-slate-500 dark:text-slate-400 border-r theme-border min-w-[126px]">
-                              {c.id}
+                            <td className="sticky left-0 z-10 bg-white dark:bg-slate-950 group-hover:bg-blue-50/70 dark:group-hover:bg-slate-900 transition-colors px-3 py-2.5 font-mono font-bold text-[11px] text-slate-500 dark:text-slate-400 border-r theme-border min-w-[144px]">
+                              <label className="flex items-center gap-2 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={selectedIds.includes(c.id)}
+                                  onChange={() => toggleSelectId(c.id)}
+                                  aria-label={`Pilih ${c.name}`}
+                                  className="w-3.5 h-3.5 rounded accent-blue-600 cursor-pointer shrink-0"
+                                />
+                                <span className="truncate">{c.id}</span>
+                              </label>
                             </td>
                             {/* B: Nama (sticky) */}
-                            <td className="sticky left-[126px] z-10 bg-white dark:bg-slate-950 group-hover:bg-blue-50/70 dark:group-hover:bg-slate-900 transition-colors px-3 py-2.5 font-bold border-r theme-border sticky-shadow-left min-w-[140px]">
+                            <td className="sticky left-[144px] z-10 bg-white dark:bg-slate-950 group-hover:bg-blue-50/70 dark:group-hover:bg-slate-900 transition-colors px-3 py-2.5 font-bold border-r theme-border sticky-shadow-left min-w-[140px]">
                               <button
                                 type="button"
                                 onClick={() => setDetailClientId(c.id)}
@@ -1387,6 +1590,15 @@ export const PelangganTab: React.FC<PelangganTabProps> = ({
               <table className="w-full text-left text-sm whitespace-nowrap min-w-[940px]">
                 <thead className="bg-slate-50/80 dark:bg-slate-800/60 border-b theme-border">
                   <tr>
+                    <th className="p-4 w-10">
+                      <input
+                        type="checkbox"
+                        checked={allFilteredSelected}
+                        onChange={toggleSelectAllFiltered}
+                        aria-label="Pilih semua pelanggan"
+                        className="w-4 h-4 rounded accent-blue-600 cursor-pointer"
+                      />
+                    </th>
                     <th className="p-4 font-bold text-[11px] uppercase theme-text-muted">ID Pelanggan</th>
                     <th className="p-4 font-bold text-[11px] uppercase theme-text-muted">Nama</th>
                     <th className="p-4 font-bold text-[11px] uppercase theme-text-muted">Tipe &amp; Akun</th>
@@ -1400,7 +1612,7 @@ export const PelangganTab: React.FC<PelangganTabProps> = ({
                 <tbody className="divide-y theme-border">
                   {filteredClients.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="p-8 text-center theme-text-muted">
+                      <td colSpan={9} className="p-8 text-center theme-text-muted">
                         Tidak ada pelanggan yang cocok dengan pencarian Anda.
                       </td>
                     </tr>
@@ -1414,6 +1626,15 @@ export const PelangganTab: React.FC<PelangganTabProps> = ({
                           key={c.id}
                           className="hover:bg-blue-500/[0.04] dark:hover:bg-slate-800/50 transition-colors"
                         >
+                          <td className="p-4">
+                            <input
+                              type="checkbox"
+                              checked={selectedIds.includes(c.id)}
+                              onChange={() => toggleSelectId(c.id)}
+                              aria-label={`Pilih ${c.name}`}
+                              className="w-4 h-4 rounded accent-blue-600 cursor-pointer"
+                            />
+                          </td>
                           <td className="p-4 font-mono font-bold text-slate-400">{c.id}</td>
                           <td className="p-4 font-bold">
                             <button

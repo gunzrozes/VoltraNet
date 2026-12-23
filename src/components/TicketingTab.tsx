@@ -2,13 +2,16 @@ import React, { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   CheckCheck,
+  CheckCircle2,
   Clock,
   Download,
   Edit3,
   Headset,
+  Play,
   PlusCircle,
   Search,
   Send,
+  Trash2,
   Wrench,
   X,
 } from 'lucide-react';
@@ -43,6 +46,7 @@ interface TicketingTabProps {
   availableYears?: string[];
   onChangeYear?: (year: string) => void;
   onSaveTicket: (ticket: TicketRecord) => Promise<void> | void;
+  onDeleteTicket?: (ticketId: string) => Promise<void> | void;
   notify: (type: 'success' | 'error' | 'info' | 'warning', text: string) => void;
 }
 
@@ -53,12 +57,14 @@ export const TicketingTab: React.FC<TicketingTabProps> = ({
   availableYears = [],
   onChangeYear,
   onSaveTicket,
+  onDeleteTicket,
   notify,
 }) => {
   const [filterStatus, setFilterStatus] = useState<'Semua' | TicketStatus>('Semua');
   const [searchQuery, setSearchQuery] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
   const [editingTicket, setEditingTicket] = useState<TicketRecord | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const [newClientId, setNewClientId] = useState(clients[0]?.id || '');
   const [newJenis, setNewJenis] = useState('Loss Merah');
@@ -127,6 +133,27 @@ export const TicketingTab: React.FC<TicketingTabProps> = ({
     });
     notify('success', 'Status perbaikan tiket diperbarui!');
     setEditingTicket(null);
+  };
+
+  const handleQuickAdvanceStatus = async (t: TicketRecord) => {
+    const nextStatus: TicketStatus = t.status === 'Menunggu' ? 'Dikerjakan' : 'Selesai';
+    await onSaveTicket({ ...t, status: nextStatus });
+    notify('success', `Tiket ${t.ticketId} dipindahkan ke "${nextStatus}".`);
+  };
+
+  const handleDeleteClick = async (t: TicketRecord) => {
+    if (!onDeleteTicket) return;
+    if (confirmDeleteId !== t.ticketId) {
+      setConfirmDeleteId(t.ticketId);
+      notify('warning', `Ketuk hapus sekali lagi untuk menghapus tiket ${t.ticketId}.`);
+      window.setTimeout(() => {
+        setConfirmDeleteId((prev) => (prev === t.ticketId ? null : prev));
+      }, 4500);
+      return;
+    }
+    setConfirmDeleteId(null);
+    await onDeleteTicket(t.ticketId);
+    notify('info', `Tiket ${t.ticketId} berhasil dihapus.`);
   };
 
   const getClientWa = (clientId: string) =>
@@ -217,30 +244,30 @@ export const TicketingTab: React.FC<TicketingTabProps> = ({
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="theme-card border theme-border p-5 rounded-2xl flex items-center justify-between">
+        <div className="bg-gradient-to-br from-amber-50 to-white dark:from-amber-950/30 dark:to-slate-900 border border-amber-200/80 dark:border-amber-500/25 p-5 rounded-2xl flex items-center justify-between">
           <div>
-            <p className="text-xs font-bold theme-text-muted uppercase">Tiket Menunggu</p>
-            <h3 className="text-2xl font-black text-amber-500 mt-1 tabular-nums">{stats.waiting}</h3>
+            <p className="text-xs font-bold text-amber-700 dark:text-amber-300 uppercase">Tiket Menunggu</p>
+            <h3 className="text-2xl font-black text-amber-600 dark:text-amber-400 mt-1 tabular-nums">{stats.waiting}</h3>
           </div>
-          <div className="w-11 h-11 bg-amber-500/10 text-amber-500 rounded-xl flex items-center justify-center">
+          <div className="w-11 h-11 bg-gradient-to-br from-amber-500 to-orange-500 text-white shadow-sm rounded-xl flex items-center justify-center">
             <Clock className="w-5 h-5" />
           </div>
         </div>
-        <div className="theme-card border theme-border p-5 rounded-2xl flex items-center justify-between">
+        <div className="bg-gradient-to-br from-sky-50 to-white dark:from-sky-950/30 dark:to-slate-900 border border-sky-200/80 dark:border-sky-500/25 p-5 rounded-2xl flex items-center justify-between">
           <div>
-            <p className="text-xs font-bold theme-text-muted uppercase">Sedang Dikerjakan</p>
-            <h3 className="text-2xl font-black text-blue-500 mt-1 tabular-nums">{stats.process}</h3>
+            <p className="text-xs font-bold text-sky-700 dark:text-sky-300 uppercase">Sedang Dikerjakan</p>
+            <h3 className="text-2xl font-black text-sky-600 dark:text-sky-400 mt-1 tabular-nums">{stats.process}</h3>
           </div>
-          <div className="w-11 h-11 bg-blue-500/10 text-blue-500 rounded-xl flex items-center justify-center">
+          <div className="w-11 h-11 bg-gradient-to-br from-blue-500 to-cyan-500 text-white shadow-sm rounded-xl flex items-center justify-center">
             <Wrench className="w-5 h-5" />
           </div>
         </div>
-        <div className="theme-card border theme-border p-5 rounded-2xl flex items-center justify-between">
+        <div className="bg-gradient-to-br from-emerald-50 to-white dark:from-emerald-950/30 dark:to-slate-900 border border-emerald-200/80 dark:border-emerald-500/25 p-5 rounded-2xl flex items-center justify-between">
           <div>
-            <p className="text-xs font-bold theme-text-muted uppercase">Perbaikan Selesai</p>
-            <h3 className="text-2xl font-black text-emerald-500 mt-1 tabular-nums">{stats.done}</h3>
+            <p className="text-xs font-bold text-emerald-700 dark:text-emerald-300 uppercase">Perbaikan Selesai</p>
+            <h3 className="text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-1 tabular-nums">{stats.done}</h3>
           </div>
-          <div className="w-11 h-11 bg-emerald-500/10 text-emerald-500 rounded-xl flex items-center justify-center">
+          <div className="w-11 h-11 bg-gradient-to-br from-emerald-500 to-teal-500 text-white shadow-sm rounded-xl flex items-center justify-center">
             <CheckCheck className="w-5 h-5" />
           </div>
         </div>
@@ -327,7 +354,28 @@ export const TicketingTab: React.FC<TicketingTabProps> = ({
                     Solusi: {t.solusi}
                   </p>
                 )}
-                <div className="grid grid-cols-2 gap-2 pt-1">
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {t.status !== 'Selesai' && (
+                    <button
+                      type="button"
+                      onClick={() => handleQuickAdvanceStatus(t)}
+                      className={`flex-1 min-w-[100px] py-2 rounded-xl text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
+                        t.status === 'Menunggu'
+                          ? 'bg-sky-600 hover:bg-sky-700'
+                          : 'bg-teal-600 hover:bg-teal-700'
+                      }`}
+                    >
+                      {t.status === 'Menunggu' ? (
+                        <>
+                          <Play className="w-3.5 h-3.5" /> Kerjakan
+                        </>
+                      ) : (
+                        <>
+                          <CheckCircle2 className="w-3.5 h-3.5" /> Selesai
+                        </>
+                      )}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -335,17 +383,32 @@ export const TicketingTab: React.FC<TicketingTabProps> = ({
                       setEditStatus(t.status);
                       setEditSolusi(t.solusi || '');
                     }}
-                    className="py-2 rounded-xl bg-[var(--primary)] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="flex-1 min-w-[90px] py-2 rounded-xl bg-[var(--primary)] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <Edit3 className="w-3.5 h-3.5" /> Update
                   </button>
                   <button
                     type="button"
                     onClick={() => handleSendWaUpdate(t)}
-                    className="py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="flex-1 min-w-[90px] py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                   >
-                    <Send className="w-3.5 h-3.5" /> Kabari WA
+                    <Send className="w-3.5 h-3.5" /> WA
                   </button>
+                  {onDeleteTicket && (
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteClick(t)}
+                      className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+                        confirmDeleteId === t.ticketId
+                          ? 'bg-rose-600 text-white'
+                          : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 hover:bg-rose-500/20'
+                      }`}
+                      aria-label="Hapus tiket"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      {confirmDeleteId === t.ticketId ? 'Yakin?' : ''}
+                    </button>
+                  )}
                 </div>
               </div>
             );
@@ -412,6 +475,28 @@ export const TicketingTab: React.FC<TicketingTabProps> = ({
                         </span>
                       </td>
                       <td className="p-4 text-center space-x-1.5">
+                        {t.status !== 'Selesai' && (
+                          <button
+                            type="button"
+                            onClick={() => handleQuickAdvanceStatus(t)}
+                            className={`px-2.5 py-1.5 text-white rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${
+                              t.status === 'Menunggu'
+                                ? 'bg-sky-600 hover:bg-sky-700'
+                                : 'bg-teal-600 hover:bg-teal-700'
+                            }`}
+                            title={t.status === 'Menunggu' ? 'Mulai kerjakan tiket' : 'Tandai tiket selesai'}
+                          >
+                            {t.status === 'Menunggu' ? (
+                              <>
+                                <Play className="w-3.5 h-3.5" /> Kerjakan
+                              </>
+                            ) : (
+                              <>
+                                <CheckCircle2 className="w-3.5 h-3.5" /> Selesai
+                              </>
+                            )}
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => {
@@ -431,6 +516,22 @@ export const TicketingTab: React.FC<TicketingTabProps> = ({
                         >
                           <Send className="w-3.5 h-3.5" /> WA
                         </button>
+                        {onDeleteTicket && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteClick(t)}
+                            className={`px-2 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                              confirmDeleteId === t.ticketId
+                                ? 'bg-rose-600 text-white'
+                                : 'text-slate-400 hover:text-rose-500 hover:bg-rose-500/10'
+                            }`}
+                            title="Hapus tiket gangguan"
+                            aria-label="Hapus tiket"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            {confirmDeleteId === t.ticketId ? 'Yakin?' : ''}
+                          </button>
+                        )}
                       </td>
                     </tr>
                   );

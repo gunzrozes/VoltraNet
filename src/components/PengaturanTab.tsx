@@ -909,11 +909,11 @@ export const PengaturanTab: React.FC<PengaturanTabProps> = ({
   };
 
   const themes: Array<{ id: ThemeName; label: string; dot: string; cardCls: string }> = [
-    { id: 'default', label: 'Blue', dot: 'bg-blue-500', cardCls: 'border-blue-500 bg-white text-slate-900' },
-    { id: 'enterprise', label: 'Light', dot: 'bg-slate-900', cardCls: 'border-slate-300 bg-slate-50 text-slate-900' },
-    { id: 'cyberpunk', label: 'Cyber', dot: 'bg-pink-500', cardCls: 'border-pink-500 bg-zinc-900 text-white' },
-    { id: 'luxury', label: 'Gold', dot: 'bg-amber-500', cardCls: 'border-amber-600 bg-slate-900 text-white' },
-    { id: 'emerald', label: 'Eco', dot: 'bg-emerald-500', cardCls: 'border-emerald-500 bg-emerald-50 text-emerald-900' },
+    { id: 'default', label: 'Azure', dot: 'bg-gradient-to-br from-blue-500 to-cyan-400', cardCls: 'border-blue-400 bg-gradient-to-br from-sky-50 to-white text-blue-950' },
+    { id: 'enterprise', label: 'Indigo', dot: 'bg-gradient-to-br from-indigo-500 to-pink-500', cardCls: 'border-indigo-400 bg-gradient-to-br from-indigo-50 to-fuchsia-50 text-indigo-950' },
+    { id: 'emerald', label: 'Mint', dot: 'bg-gradient-to-br from-emerald-500 to-sky-400', cardCls: 'border-emerald-400 bg-gradient-to-br from-emerald-50 to-teal-50 text-emerald-950' },
+    { id: 'cyberpunk', label: 'Cyber', dot: 'bg-gradient-to-br from-pink-500 to-cyan-400', cardCls: 'border-pink-500 bg-zinc-900 text-white' },
+    { id: 'luxury', label: 'Gold', dot: 'bg-gradient-to-br from-amber-400 to-orange-500', cardCls: 'border-amber-500 bg-slate-900 text-white' },
   ];
 
   return (

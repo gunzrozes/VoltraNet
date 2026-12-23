@@ -22,6 +22,7 @@ import {
   KeyRound,
   Layers,
   MapPin,
+  Megaphone,
   Network,
   Pause,
   Play,
@@ -30,12 +31,15 @@ import {
   RefreshCw,
   Router,
   Search,
+  Send,
   Settings2,
   Share2,
   ShieldCheck,
   Trash2,
   Tv,
+  UserPlus,
   Users,
+  Wallet,
   WifiOff,
   X,
 } from 'lucide-react';
@@ -53,6 +57,7 @@ import {
   authorizedFetch,
   extractRecordYear,
   formatBytes,
+  formatPhoneID,
   formatRupiah,
   getUnpaidMonthsUntilNow,
 } from '../lib/utils';
@@ -79,6 +84,7 @@ interface DashboardTabProps {
   onSaveGisClient: (marker: GisClientMarker) => Promise<void> | void;
   onDeleteGisClient: (id: string) => Promise<void> | void;
   onNavigateTab?: (tab: TabId) => void;
+  pendingProofsCount?: number;
   notify: (type: 'success' | 'error' | 'info' | 'warning', text: string) => void;
 }
 
@@ -106,6 +112,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   onSaveGisClient,
   onDeleteGisClient,
   onNavigateTab,
+  pendingProofsCount = 0,
   notify,
 }) => {
   const chartCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -381,6 +388,18 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       usedPorts,
     };
   }, [scopedClients, scopedTickets, odps, currentMonthLabel]);
+
+  const topOverdueClients = useMemo(() => {
+    return scopedClients
+      .map((c) => {
+        const unpaid = getUnpaidMonthsUntilNow(c);
+        const debt = unpaid.length * (Number(c.price) || 0);
+        return { client: c, unpaid, debt };
+      })
+      .filter((x) => x.unpaid.length > 0)
+      .sort((a, b) => b.debt - a.debt || b.unpaid.length - a.unpaid.length)
+      .slice(0, 5);
+  }, [scopedClients]);
 
   // Honest user telemetry mapping: strictly OFFLINE & 0 B when router disconnected
   const allUsers = useMemo(() => {
@@ -728,11 +747,15 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-        className="relative overflow-hidden theme-card border theme-border rounded-[1.5rem] p-5 sm:p-6"
+        className="relative overflow-hidden border border-blue-200/80 dark:border-slate-700/80 bg-gradient-to-br from-sky-50 via-white to-indigo-50/90 dark:from-slate-900 dark:via-slate-900 dark:to-indigo-950/60 rounded-[1.5rem] p-5 sm:p-6 shadow-sm"
       >
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -top-20 -right-16 w-72 h-72 rounded-full bg-blue-500/10 blur-3xl animate-ambient-pulse"
+          className="pointer-events-none absolute -top-20 -right-16 w-72 h-72 rounded-full bg-cyan-400/20 blur-3xl animate-ambient-pulse"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-24 -left-16 w-64 h-64 rounded-full bg-violet-400/15 blur-3xl"
         />
         <div className="relative flex flex-col xl:flex-row xl:items-center justify-between gap-4">
           <div className="space-y-1.5 min-w-0">
@@ -843,20 +866,25 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           animate={{ opacity: 1, y: 0 }}
           transition={{ ...SPRING_FAST, delay: 0.03 }}
           whileHover={{ y: -3 }}
-          className="theme-card border theme-border rounded-[1.35rem] p-5 flex flex-col justify-between gap-3 transition-shadow hover:shadow-lg"
+          onClick={() => onNavigateTab?.('pelanggan')}
+          className={`bg-gradient-to-br from-sky-50/90 to-white dark:from-blue-950/35 dark:to-slate-900/90 border border-sky-200/80 dark:border-blue-500/25 rounded-[1.35rem] p-5 flex flex-col justify-between gap-3 transition-shadow hover:shadow-lg ${
+            onNavigateTab ? 'cursor-pointer' : ''
+          }`}
         >
           <div className="flex items-start justify-between gap-2">
             <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider theme-text-muted">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-sky-700 dark:text-sky-300">
                 Total Pelanggan
               </p>
-              <h3 className="text-3xl font-black mt-1 tabular-nums">{kpis.totalClients}</h3>
+              <h3 className="text-3xl font-black mt-1 text-slate-900 dark:text-white tabular-nums">
+                {kpis.totalClients}
+              </h3>
             </div>
-            <div className="w-10 h-10 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-500 to-cyan-500 text-white shadow-sm flex items-center justify-center shrink-0">
               <Users className="w-5 h-5" />
             </div>
           </div>
-          <div className="flex items-center gap-3 text-[11px] font-mono theme-text-muted tabular-nums pt-2 border-t theme-border">
+          <div className="flex items-center gap-3 text-[11px] font-mono theme-text-muted tabular-nums pt-2 border-t border-sky-200/60 dark:border-slate-800">
             <span>Static {kpis.staticCount}</span>
             <span>·</span>
             <span>PPPoE {kpis.pppoeCount}</span>
@@ -870,29 +898,32 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           animate={{ opacity: 1, y: 0 }}
           transition={{ ...SPRING_FAST, delay: 0.07 }}
           whileHover={{ y: -3 }}
-          className="theme-card border theme-border rounded-[1.35rem] p-5 flex flex-col justify-between gap-3 transition-shadow hover:shadow-lg"
+          onClick={() => onNavigateTab?.('laporan')}
+          className={`bg-gradient-to-br from-emerald-50/90 to-white dark:from-emerald-950/35 dark:to-slate-900/90 border border-emerald-200/80 dark:border-emerald-500/25 rounded-[1.35rem] p-5 flex flex-col justify-between gap-3 transition-shadow hover:shadow-lg ${
+            onNavigateTab ? 'cursor-pointer' : ''
+          }`}
         >
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
-              <p className="text-[11px] font-bold uppercase tracking-wider theme-text-muted">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
                 Terkumpul ({currentMonthLabel})
               </p>
               <h3 className="text-2xl font-black mt-1 text-emerald-600 dark:text-emerald-400 tabular-nums truncate">
                 {formatRupiah(kpis.collectedThisMonth)}
               </h3>
             </div>
-            <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-500 text-white shadow-sm flex items-center justify-center shrink-0">
               <CheckCircle2 className="w-5 h-5" />
             </div>
           </div>
           <div className="space-y-1.5 pt-1">
-            <div className="w-full h-1.5 rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
+            <div className="w-full h-1.5 rounded-full bg-emerald-100 dark:bg-slate-800 overflow-hidden">
               <motion.div
                 initial={{ scaleX: 0 }}
                 animate={{ scaleX: kpis.collectionRate / 100 }}
                 transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
                 style={{ transformOrigin: 'left' }}
-                className="h-full w-full rounded-full bg-emerald-500"
+                className="h-full w-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400"
               />
             </div>
             <div className="flex justify-between text-[11px] font-mono theme-text-muted tabular-nums">
@@ -909,31 +940,30 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           animate={{ opacity: 1, y: 0 }}
           transition={{ ...SPRING_FAST, delay: 0.11 }}
           whileHover={{ y: -3 }}
-          className="theme-card border theme-border rounded-[1.35rem] p-5 flex flex-col justify-between gap-3 transition-shadow hover:shadow-lg"
+          onClick={() => onNavigateTab?.('pelanggan')}
+          className={`bg-gradient-to-br from-rose-50/90 to-white dark:from-rose-950/35 dark:to-slate-900/90 border border-rose-200/80 dark:border-rose-500/25 rounded-[1.35rem] p-5 flex flex-col justify-between gap-3 transition-shadow hover:shadow-lg ${
+            onNavigateTab ? 'cursor-pointer' : ''
+          }`}
         >
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
-              <p className="text-[11px] font-bold uppercase tracking-wider theme-text-muted">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-rose-700 dark:text-rose-300">
                 Tunggakan Aktif
               </p>
               <h3 className="text-2xl font-black mt-1 text-rose-600 dark:text-rose-400 tabular-nums truncate">
                 {formatRupiah(kpis.totalDebt)}
               </h3>
             </div>
-            <div className="w-10 h-10 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-rose-500 to-orange-500 text-white shadow-sm flex items-center justify-center shrink-0">
               <AlertTriangle className="w-5 h-5" />
             </div>
           </div>
-          <div className="flex items-center justify-between text-[11px] font-mono theme-text-muted tabular-nums pt-2 border-t theme-border">
+          <div className="flex items-center justify-between text-[11px] font-mono theme-text-muted tabular-nums pt-2 border-t border-rose-200/60 dark:border-slate-800">
             <span>{kpis.totalUnpaidMonths} bln tertunggak</span>
             {onNavigateTab && (
-              <button
-                type="button"
-                onClick={() => onNavigateTab('pelanggan')}
-                className="font-sans font-bold text-rose-600 dark:text-rose-400 hover:underline inline-flex items-center gap-0.5 cursor-pointer"
-              >
+              <span className="font-sans font-bold text-rose-600 dark:text-rose-400 inline-flex items-center gap-0.5">
                 Cek <ArrowRight className="w-3 h-3" />
-              </button>
+              </span>
             )}
           </div>
         </motion.div>
@@ -944,13 +974,13 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           transition={{ ...SPRING_FAST, delay: 0.15 }}
           whileHover={{ y: -3 }}
           onClick={() => onNavigateTab?.('ticketing')}
-          className={`theme-card border theme-border rounded-[1.35rem] p-5 flex flex-col justify-between gap-3 transition-shadow hover:shadow-lg ${
+          className={`bg-gradient-to-br from-amber-50/90 to-white dark:from-amber-950/35 dark:to-slate-900/90 border border-amber-200/80 dark:border-amber-500/25 rounded-[1.35rem] p-5 flex flex-col justify-between gap-3 transition-shadow hover:shadow-lg ${
             onNavigateTab ? 'cursor-pointer' : ''
           }`}
         >
           <div className="flex items-start justify-between gap-2">
             <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider theme-text-muted">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
                 Status Koneksi
               </p>
               <div className="flex items-baseline gap-2 mt-1 tabular-nums">
@@ -958,7 +988,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                   className={`text-3xl font-black ${
                     liveOnlineCount > 0
                       ? 'text-emerald-600 dark:text-emerald-400'
-                      : 'text-slate-500 dark:text-slate-400'
+                      : 'text-slate-700 dark:text-slate-300'
                   }`}
                 >
                   {liveOnlineCount}
@@ -968,11 +998,11 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                 </span>
               </div>
             </div>
-            <div className="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500 to-yellow-500 text-white shadow-sm flex items-center justify-center shrink-0">
               <Headset className="w-5 h-5" />
             </div>
           </div>
-          <div className="flex items-center justify-between text-[11px] font-mono theme-text-muted tabular-nums pt-2 border-t theme-border">
+          <div className="flex items-center justify-between text-[11px] font-mono theme-text-muted tabular-nums pt-2 border-t border-amber-200/60 dark:border-slate-800">
             <span>{liveOfflineCount} Offline</span>
             <span className={kpis.pendingTickets > 0 ? 'font-bold text-amber-600 dark:text-amber-400' : ''}>
               {kpis.pendingTickets} tiket menunggu
@@ -980,6 +1010,146 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           </div>
         </motion.div>
       </div>
+
+      {/* QUICK ACTION LAUNCHER */}
+      {onNavigateTab && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <button
+            type="button"
+            onClick={() => onNavigateTab('pelanggan')}
+            className="theme-card border theme-border hover:border-blue-400/70 rounded-2xl p-3.5 flex items-center gap-3 text-left transition-all hover:-translate-y-0.5 hover:shadow-md cursor-pointer"
+          >
+            <div className="w-10 h-10 rounded-xl bg-blue-500/12 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+              <UserPlus className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-extrabold truncate">Kelola Klien</p>
+              <p className="text-[11px] theme-text-muted truncate">Tambah &amp; filter nunggak</p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigateTab('broadcast')}
+            className="theme-card border theme-border hover:border-emerald-400/70 rounded-2xl p-3.5 flex items-center gap-3 text-left transition-all hover:-translate-y-0.5 hover:shadow-md cursor-pointer"
+          >
+            <div className="w-10 h-10 rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+              <Wallet className="w-5 h-5" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-extrabold truncate flex items-center gap-1.5">
+                Verifikasi Bukti
+                {pendingProofsCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-emerald-500 text-white text-[9px] font-black tabular-nums">
+                    {pendingProofsCount}
+                  </span>
+                )}
+              </p>
+              <p className="text-[11px] theme-text-muted truncate">Antrian konfirmasi bayar</p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigateTab('broadcast')}
+            className="theme-card border theme-border hover:border-violet-400/70 rounded-2xl p-3.5 flex items-center gap-3 text-left transition-all hover:-translate-y-0.5 hover:shadow-md cursor-pointer"
+          >
+            <div className="w-10 h-10 rounded-xl bg-violet-500/12 text-violet-600 dark:text-violet-400 flex items-center justify-center shrink-0">
+              <Megaphone className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-extrabold truncate">Tagih WA Massal</p>
+              <p className="text-[11px] theme-text-muted truncate">Broadcast &amp; auto-isolir</p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigateTab('ticketing')}
+            className="theme-card border theme-border hover:border-rose-400/70 rounded-2xl p-3.5 flex items-center gap-3 text-left transition-all hover:-translate-y-0.5 hover:shadow-md cursor-pointer"
+          >
+            <div className="w-10 h-10 rounded-xl bg-rose-500/12 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+              <Headset className="w-5 h-5" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-extrabold truncate flex items-center gap-1.5">
+                Tiket Gangguan
+                {kpis.activeTickets > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[9px] font-black tabular-nums">
+                    {kpis.activeTickets}
+                  </span>
+                )}
+              </p>
+              <p className="text-[11px] theme-text-muted truncate">Pantau &amp; selesaikan keluhan</p>
+            </div>
+          </button>
+        </div>
+      )}
+
+      {/* TOP OVERDUE PRIORITY REMINDER WIDGET */}
+      {topOverdueClients.length > 0 && (
+        <section className="theme-card border border-rose-200/80 dark:border-rose-500/25 rounded-[1.5rem] p-5 space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b theme-border pb-3">
+            <div>
+              <h3 className="font-bold text-sm sm:text-base flex items-center gap-2 text-rose-600 dark:text-rose-400">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                Prioritas Tagihan &amp; Tunggakan ({selectedYear === 'all' ? 'Semua Tahun' : selectedYear})
+              </h3>
+              <p className="text-[11px] theme-text-muted mt-0.5">
+                5 pelanggan dengan nominal tunggakan terbesar — kirim pengingat WhatsApp dalam 1 ketukan.
+              </p>
+            </div>
+            {onNavigateTab && (
+              <button
+                type="button"
+                onClick={() => onNavigateTab('pelanggan')}
+                className="text-xs font-bold text-rose-600 dark:text-rose-400 hover:underline flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              >
+                Lihat Semua <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-3">
+            {topOverdueClients.map(({ client: c, unpaid, debt }) => {
+              const cleanPhone = c.wa ? formatPhoneID(c.wa) : '';
+              const waText = encodeURIComponent(
+                `Halo Bpk/Ibu *${c.name}*,\n\nKami mengingatkan tagihan internet *${config.appName || 'ISP'}* untuk bulan *${unpaid.join(', ')}* (${c.period || currentYear}) sebesar *${formatRupiah(debt)}*.\n\nMohon konfirmasi setelah pembayaran. Terima kasih.`
+              );
+              return (
+                <div
+                  key={c.id}
+                  className="p-3.5 rounded-2xl bg-gradient-to-br from-rose-50/70 to-white dark:from-rose-950/25 dark:to-slate-900/70 border border-rose-200/70 dark:border-rose-500/20 flex flex-col justify-between gap-2.5"
+                >
+                  <div className="min-w-0">
+                    <p className="font-bold text-xs truncate">{c.name}</p>
+                    <p className="text-[10px] font-mono theme-text-muted truncate mt-0.5">
+                      {unpaid.length} bln: {unpaid.slice(0, 3).join(', ')}
+                      {unpaid.length > 3 ? ` +${unpaid.length - 3}` : ''}
+                    </p>
+                    <p className="text-base font-black text-rose-600 dark:text-rose-400 tabular-nums mt-1.5">
+                      {formatRupiah(debt)}
+                    </p>
+                  </div>
+                  {cleanPhone ? (
+                    <a
+                      href={`https://api.whatsapp.com/send?phone=${cleanPhone}&text=${waText}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-full py-1.5 px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                    >
+                      <Send className="w-3 h-3" /> Ingatkan WA
+                    </a>
+                  ) : (
+                    <span className="w-full py-1.5 px-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-[11px] font-semibold theme-text-muted text-center">
+                      No. WA kosong
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* LIVE ROUTEROS NOC PANEL */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-5">

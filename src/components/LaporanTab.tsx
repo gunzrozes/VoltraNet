@@ -14,14 +14,17 @@ import {
   DollarSign,
   Download,
   AlertCircle,
+  History,
   Layers,
+  PieChart,
   Plus,
   Printer,
+  Search,
   Trash2,
   TrendingUp,
   Wallet,
 } from 'lucide-react';
-import { ClientRecord, ExpenseRecord, LIST_BULAN } from '../types/billing';
+import { AuditLogRecord, ClientRecord, ExpenseRecord, LIST_BULAN } from '../types/billing';
 import { extractRecordYear, formatRupiah } from '../lib/utils';
 import { YearPeriodSelect } from './YearPeriodSelect';
 
@@ -39,6 +42,7 @@ const EXPENSE_CATEGORIES = [
 interface LaporanTabProps {
   clients: ClientRecord[];
   expenses: ExpenseRecord[];
+  auditLogs?: AuditLogRecord[];
   selectedYear?: string;
   availableYears?: string[];
   onChangeYear?: (year: string) => void;
@@ -50,6 +54,7 @@ interface LaporanTabProps {
 export const LaporanTab: React.FC<LaporanTabProps> = ({
   clients,
   expenses,
+  auditLogs = [],
   selectedYear = 'all',
   availableYears = [],
   onChangeYear,
@@ -59,6 +64,8 @@ export const LaporanTab: React.FC<LaporanTabProps> = ({
 }) => {
   const chartCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const chartInstanceRef = useRef<Chart | null>(null);
+  const [auditSearch, setAuditSearch] = useState('');
+  const [auditTypeFilter, setAuditTypeFilter] = useState<string>('all');
 
   // ROI Calculator state
   const [mainCost, setMainCost] = useState(1500000);
@@ -167,6 +174,65 @@ export const LaporanTab: React.FC<LaporanTabProps> = ({
       annualMap,
     };
   }, [clients, yearScopedClients, yearScopedExpenses]);
+
+  const expenseByCategory = useMemo(() => {
+    const map = new Map<string, number>();
+    yearScopedExpenses.forEach((exp) => {
+      const m = /^\[([^\]]+)\]/.exec(exp.desc || '');
+      const cat = m ? m[1].trim() : 'Lainnya';
+      map.set(cat, (map.get(cat) || 0) + (Number(exp.amount) || 0));
+    });
+    const total = Array.from(map.values()).reduce((a, b) => a + b, 0);
+    return {
+      total,
+      items: Array.from(map.entries())
+        .map(([category, amount]) => ({
+          category,
+          amount,
+          pct: total > 0 ? Math.round((amount / total) * 100) : 0,
+        }))
+        .sort((a, b) => b.amount - a.amount),
+    };
+  }, [yearScopedExpenses]);
+
+  const filteredAuditLogs = useMemo(() => {
+    const q = auditSearch.trim().toLowerCase();
+    return auditLogs
+      .filter((log) => {
+        if (auditTypeFilter !== 'all' && log.type !== auditTypeFilter) return false;
+        if (!q) return true;
+        return `${log.title} ${log.detail || ''} ${log.actor || ''} ${log.type}`
+          .toLowerCase()
+          .includes(q);
+      })
+      .slice(0, 60);
+  }, [auditLogs, auditSearch, auditTypeFilter]);
+
+  const handleExportAuditCsv = () => {
+    if (filteredAuditLogs.length === 0) {
+      notify('warning', 'Tidak ada log audit untuk diekspor.');
+      return;
+    }
+    const esc = (v: string) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const headers = ['Waktu', 'Tipe', 'Judul', 'Detail', 'Aktor'];
+    const rows = filteredAuditLogs.map((l) =>
+      [l.createdAtLabel || (l.createdAtMs ? new Date(l.createdAtMs).toLocaleString('id-ID') : ''), l.type, l.title, l.detail || '', l.actor || '']
+        .map(esc)
+        .join(',')
+    );
+    const blob = new Blob([`\uFEFF${headers.map(esc).join(',')}\n${rows.join('\n')}`], {
+      type: 'text/csv;charset=utf-8;',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Audit_Log_${new Date().toISOString().split('T')[0]}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    notify('success', 'Riwayat audit log CSV berhasil diunduh!');
+  };
 
   // ROI calculation (matches original Index_6c6fc532.html formula)
   const roi = useMemo(() => {
@@ -429,11 +495,11 @@ export const LaporanTab: React.FC<LaporanTabProps> = ({
 
       {/* 4 Financial KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="theme-card border theme-border p-5 rounded-2xl">
-          <p className="text-xs font-semibold theme-text-muted flex items-center gap-1.5">
+        <div className="bg-gradient-to-br from-emerald-50 to-white dark:from-emerald-950/35 dark:to-slate-900 border border-emerald-200/80 dark:border-emerald-500/25 p-5 rounded-2xl">
+          <p className="text-xs font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
             <ArrowDownCircle className="w-4 h-4 text-emerald-500" /> Total Pemasukan Lunas
           </p>
-          <h3 className="text-2xl font-black mt-2 tabular-nums">
+          <h3 className="text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-2 tabular-nums">
             {formatRupiah(report.totalLunas)}
           </h3>
           <p className="text-[11px] theme-text-muted mt-1.5">
@@ -441,8 +507,8 @@ export const LaporanTab: React.FC<LaporanTabProps> = ({
           </p>
         </div>
 
-        <div className="theme-card border theme-border p-5 rounded-2xl">
-          <p className="text-xs font-semibold theme-text-muted flex items-center gap-1.5">
+        <div className="bg-gradient-to-br from-rose-50 to-white dark:from-rose-950/35 dark:to-slate-900 border border-rose-200/80 dark:border-rose-500/25 p-5 rounded-2xl">
+          <p className="text-xs font-bold text-rose-700 dark:text-rose-300 flex items-center gap-1.5">
             <AlertCircle className="w-4 h-4 text-rose-500" /> Total Piutang (Nunggak)
           </p>
           <h3 className="text-2xl font-black text-rose-600 dark:text-rose-400 mt-2 tabular-nums">
@@ -453,11 +519,11 @@ export const LaporanTab: React.FC<LaporanTabProps> = ({
           </p>
         </div>
 
-        <div className="theme-card border theme-border p-5 rounded-2xl">
-          <p className="text-xs font-semibold theme-text-muted flex items-center gap-1.5">
-            <TrendingUp className="w-4 h-4 text-blue-500" /> Proyeksi Omset Maksimal
+        <div className="bg-gradient-to-br from-indigo-50 to-white dark:from-indigo-950/35 dark:to-slate-900 border border-indigo-200/80 dark:border-indigo-500/25 p-5 rounded-2xl">
+          <p className="text-xs font-bold text-indigo-700 dark:text-indigo-300 flex items-center gap-1.5">
+            <TrendingUp className="w-4 h-4 text-indigo-500" /> Proyeksi Omset Maksimal
           </p>
-          <h3 className="text-2xl font-black text-blue-600 dark:text-blue-400 mt-2 tabular-nums">
+          <h3 className="text-2xl font-black text-indigo-600 dark:text-indigo-400 mt-2 tabular-nums">
             {formatRupiah(report.totalProjection)}
           </h3>
           <p className="text-[11px] theme-text-muted mt-1.5">
@@ -465,14 +531,14 @@ export const LaporanTab: React.FC<LaporanTabProps> = ({
           </p>
         </div>
 
-        <div className="theme-card border theme-border p-5 rounded-2xl">
-          <p className="text-xs font-semibold theme-text-muted flex items-center gap-1.5">
-            <Wallet className="w-4 h-4 text-rose-500" /> Total Pengeluaran
+        <div className="bg-gradient-to-br from-amber-50 to-white dark:from-amber-950/35 dark:to-slate-900 border border-amber-200/80 dark:border-amber-500/25 p-5 rounded-2xl">
+          <p className="text-xs font-bold text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
+            <Wallet className="w-4 h-4 text-amber-500" /> Total Pengeluaran
           </p>
-          <h3 className="text-2xl font-black text-rose-600 dark:text-rose-400 mt-2 tabular-nums">
+          <h3 className="text-2xl font-black text-amber-600 dark:text-amber-400 mt-2 tabular-nums">
             {formatRupiah(report.totalExpenses)}
           </h3>
-          <p className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 mt-1.5 tabular-nums">
+          <p className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 mt-1.5 tabular-nums">
             Net Cash Flow: {formatRupiah(report.netCashFlow)}
           </p>
         </div>
@@ -818,6 +884,143 @@ export const LaporanTab: React.FC<LaporanTabProps> = ({
               })
             )}
           </ul>
+        </div>
+      </div>
+
+      {/* Expense Breakdown by Category */}
+      {expenseByCategory.items.length > 0 && (
+        <div className="theme-card border theme-border rounded-[1.5rem] p-5 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b theme-border pb-3">
+            <h3 className="font-bold text-base flex items-center gap-2">
+              <PieChart className="w-4 h-4 text-violet-500" /> Breakdown Pengeluaran per Kategori
+            </h3>
+            <span className="text-xs font-mono font-bold text-rose-500 tabular-nums">
+              Total: {formatRupiah(expenseByCategory.total)}
+            </span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            {expenseByCategory.items.map((item, idx) => {
+              const barPalette = [
+                'from-rose-500 to-orange-400',
+                'from-indigo-500 to-sky-400',
+                'from-emerald-500 to-teal-400',
+                'from-amber-500 to-yellow-400',
+                'from-violet-500 to-fuchsia-400',
+                'from-cyan-500 to-blue-400',
+              ][idx % 6];
+              return (
+                <div
+                  key={item.category}
+                  className="p-3.5 rounded-xl bg-slate-50/80 dark:bg-slate-900/60 border theme-border space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2 text-xs font-bold">
+                    <span className="truncate">{item.category}</span>
+                    <span className="font-mono tabular-nums whitespace-nowrap">
+                      {formatRupiah(item.amount)}{' '}
+                      <span className="theme-text-muted">({item.pct}%)</span>
+                    </span>
+                  </div>
+                  <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full bg-gradient-to-r ${barPalette}`}
+                      style={{ width: `${Math.min(100, Math.max(4, item.pct))}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Cloud Audit Log & Mutasi */}
+      <div className="theme-card border theme-border rounded-[1.5rem] p-5 sm:p-6 space-y-4 no-print">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b theme-border pb-3">
+          <div>
+            <h3 className="font-bold text-base flex items-center gap-2">
+              <History className="w-4 h-4 text-blue-500" /> Riwayat Audit &amp; Mutasi Cloud
+            </h3>
+            <p className="text-[11px] theme-text-muted mt-0.5">
+              Rekam jejak otomatis transaksi pembayaran, isolir, tiket, pengeluaran, dan perubahan data.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleExportAuditCsv}
+            className="px-3.5 py-2 rounded-xl border theme-border bg-slate-50 dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 font-bold text-xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap self-start sm:self-auto"
+          >
+            <Download className="w-3.5 h-3.5 text-blue-500" /> CSV Audit
+          </button>
+        </div>
+
+        <div className="flex flex-col sm:flex-row gap-2.5">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={auditSearch}
+              onChange={(e) => setAuditSearch(e.target.value)}
+              placeholder="Cari aktivitas, nama klien, atau ID..."
+              className="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-900 border theme-border text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
+          </div>
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            {(['all', 'payment', 'proof', 'isolir', 'client', 'ticket', 'finance', 'config'] as const).map(
+              (tp) => (
+                <button
+                  key={tp}
+                  type="button"
+                  onClick={() => setAuditTypeFilter(tp)}
+                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold capitalize cursor-pointer whitespace-nowrap border transition-colors ${
+                    auditTypeFilter === tp
+                      ? 'bg-[var(--primary)] text-white border-[var(--primary)]'
+                      : 'theme-border theme-text-muted hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  {tp === 'all' ? 'Semua' : tp}
+                </button>
+              )
+            )}
+          </div>
+        </div>
+
+        <div className="overflow-x-auto max-h-[300px] overflow-y-auto rounded-xl border theme-border">
+          <table className="w-full text-left text-xs whitespace-nowrap">
+            <thead className="sticky top-0 bg-slate-50 dark:bg-slate-800 border-b theme-border">
+              <tr>
+                <th className="p-3 font-bold uppercase text-[10px] theme-text-muted">Waktu</th>
+                <th className="p-3 font-bold uppercase text-[10px] theme-text-muted">Tipe</th>
+                <th className="p-3 font-bold uppercase text-[10px] theme-text-muted">Aktivitas</th>
+                <th className="p-3 font-bold uppercase text-[10px] theme-text-muted">Detail</th>
+                <th className="p-3 font-bold uppercase text-[10px] theme-text-muted">Aktor</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y theme-border">
+              {filteredAuditLogs.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="p-8 text-center theme-text-muted">
+                    Belum ada catatan audit log yang sesuai.
+                  </td>
+                </tr>
+              ) : (
+                filteredAuditLogs.map((log) => (
+                  <tr key={log.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                    <td className="p-3 font-mono text-[11px] theme-text-muted">
+                      {log.createdAtLabel || (log.createdAtMs ? new Date(log.createdAtMs).toLocaleString('id-ID') : '-')}
+                    </td>
+                    <td className="p-3">
+                      <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase bg-blue-500/10 text-blue-600 dark:text-blue-400">
+                        {log.type}
+                      </span>
+                    </td>
+                    <td className="p-3 font-bold">{log.title}</td>
+                    <td className="p-3 theme-text-muted max-w-xs truncate">{log.detail || '-'}</td>
+                    <td className="p-3 text-[11px] theme-text-muted">{log.actor || 'Admin'}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
         </div>
       </div>
     </div>

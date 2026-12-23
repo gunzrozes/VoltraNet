@@ -277,7 +277,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   appName: 'GUNZ BILLING',
   logoUrl: '',
   theme: 'default',
-  autoDarkMode: true,
+  autoDarkMode: false,
   autoBackupInterval: 'daily',
   payment: {
     bankName: 'BCA',
