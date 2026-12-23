@@ -147,6 +147,7 @@ import { OfflineIndicator, PWAInstallButton, PWAInstallPopup } from './component
 import { CommandPalette } from './components/CommandPalette';
 import { NotificationCenter } from './components/NotificationCenter';
 import { InteractiveParticleBackground } from './components/InteractiveParticleBackground';
+import { InteractiveMascot } from './components/InteractiveMascot';
 import { logActivity } from './lib/activityLog';
 
 const DashboardTab = lazy(() =>
@@ -219,14 +220,86 @@ const PAGE_TRANSITION_VARIANTS = {
   }),
 };
 
-const TAB_ORDER: Array<{ id: TabId; label: string; shortLabel: string; icon: React.ReactNode }> = [
-  { id: 'dashboard', label: 'Dashboard Operasional', shortLabel: 'Beranda', icon: <LayoutDashboard className="w-4 h-4" /> },
-  { id: 'pelanggan', label: 'Database Klien', shortLabel: 'Klien', icon: <Users className="w-4 h-4" /> },
-  { id: 'broadcast', label: 'Broadcast & Isolir', shortLabel: 'Tagih', icon: <Megaphone className="w-4 h-4" /> },
-  { id: 'ticketing', label: 'Tiket Gangguan', shortLabel: 'Tiket', icon: <Headset className="w-4 h-4" /> },
-  { id: 'laporan', label: 'Keuangan & ROI', shortLabel: 'Laporan', icon: <BarChart3 className="w-4 h-4" /> },
-  { id: 'brosur', label: 'Brosur Studio HD', shortLabel: 'Brosur', icon: <Palette className="w-4 h-4" /> },
-  { id: 'pengaturan', label: 'Pengaturan Sistem', shortLabel: 'Setelan', icon: <Settings className="w-4 h-4" /> },
+const TAB_ORDER: Array<{
+  id: TabId;
+  label: string;
+  shortLabel: string;
+  icon: React.ReactNode;
+  gradient: string;
+  softBg: string;
+  iconColor: string;
+  shadow: string;
+}> = [
+  {
+    id: 'dashboard',
+    label: 'Dashboard Operasional',
+    shortLabel: 'Beranda',
+    icon: <LayoutDashboard className="w-4 h-4" />,
+    gradient: 'from-blue-500 via-sky-500 to-cyan-400',
+    softBg: 'bg-sky-500/12',
+    iconColor: 'text-sky-600 dark:text-sky-400',
+    shadow: 'shadow-blue-500/35',
+  },
+  {
+    id: 'pelanggan',
+    label: 'Database Klien',
+    shortLabel: 'Klien',
+    icon: <Users className="w-4 h-4" />,
+    gradient: 'from-emerald-500 via-teal-500 to-cyan-400',
+    softBg: 'bg-emerald-500/12',
+    iconColor: 'text-emerald-600 dark:text-emerald-400',
+    shadow: 'shadow-emerald-500/35',
+  },
+  {
+    id: 'broadcast',
+    label: 'Broadcast & Isolir',
+    shortLabel: 'Tagih',
+    icon: <Megaphone className="w-4 h-4" />,
+    gradient: 'from-violet-500 via-purple-500 to-fuchsia-500',
+    softBg: 'bg-violet-500/12',
+    iconColor: 'text-violet-600 dark:text-violet-400',
+    shadow: 'shadow-violet-500/35',
+  },
+  {
+    id: 'ticketing',
+    label: 'Tiket Gangguan',
+    shortLabel: 'Tiket',
+    icon: <Headset className="w-4 h-4" />,
+    gradient: 'from-rose-500 via-pink-500 to-orange-400',
+    softBg: 'bg-rose-500/12',
+    iconColor: 'text-rose-600 dark:text-rose-400',
+    shadow: 'shadow-rose-500/35',
+  },
+  {
+    id: 'laporan',
+    label: 'Keuangan & ROI',
+    shortLabel: 'Laporan',
+    icon: <BarChart3 className="w-4 h-4" />,
+    gradient: 'from-indigo-500 via-blue-500 to-sky-400',
+    softBg: 'bg-indigo-500/12',
+    iconColor: 'text-indigo-600 dark:text-indigo-400',
+    shadow: 'shadow-indigo-500/35',
+  },
+  {
+    id: 'brosur',
+    label: 'Brosur Studio HD',
+    shortLabel: 'Brosur',
+    icon: <Palette className="w-4 h-4" />,
+    gradient: 'from-pink-500 via-rose-400 to-amber-400',
+    softBg: 'bg-pink-500/12',
+    iconColor: 'text-pink-600 dark:text-pink-400',
+    shadow: 'shadow-pink-500/35',
+  },
+  {
+    id: 'pengaturan',
+    label: 'Pengaturan Sistem',
+    shortLabel: 'Setelan',
+    icon: <Settings className="w-4 h-4" />,
+    gradient: 'from-amber-500 via-orange-500 to-yellow-400',
+    softBg: 'bg-amber-500/12',
+    iconColor: 'text-amber-600 dark:text-amber-400',
+    shadow: 'shadow-amber-500/35',
+  },
 ];
 
 const INITIAL_TELEMETRY: MikroTikTelemetry = {
@@ -1423,23 +1496,33 @@ function MainApplication() {
 
       {/* Desktop Sidebar */}
       <aside
-        className={`hidden lg:flex flex-col border-r theme-border theme-card shrink-0 sticky top-0 h-[100dvh] transition-all duration-300 z-20 ${
-          sidebarCollapsed ? 'w-20' : 'w-64'
+        className={`hidden lg:flex flex-col border-r theme-border bg-white/90 dark:bg-slate-900/92 backdrop-blur-xl shrink-0 sticky top-0 h-[100dvh] transition-all duration-300 z-20 shadow-[4px_0_30px_-14px_rgba(37,99,235,0.16)] ${
+          sidebarCollapsed ? 'w-[84px]' : 'w-[272px]'
         }`}
       >
-        <div className="p-4 border-b theme-border flex items-center justify-between gap-2">
+        {/* Animated rainbow top accent strip */}
+        <div
+          aria-hidden="true"
+          className="h-1 w-full bg-gradient-to-r from-blue-500 via-cyan-400 to-fuchsia-500 animate-rainbow-bar shrink-0"
+        />
+
+        <div className="p-4 border-b theme-border flex items-center justify-between gap-2 relative">
           <div className="flex items-center gap-3 min-w-0">
-            <BrandLogo
-              logoUrl={config.logoUrl}
-              alt={config.appName}
-              className="w-10 h-10 rounded-xl"
-              imgClassName="p-0.5 object-contain bg-white dark:bg-slate-900 border theme-border"
-              fallbackClassName="bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow"
-              iconClassName="w-5 h-5"
-            />
+            <motion.div whileHover={{ rotate: [0, -6, 6, 0], scale: 1.06 }} transition={{ duration: 0.45 }}>
+              <BrandLogo
+                logoUrl={config.logoUrl}
+                alt={config.appName}
+                className="w-10 h-10 rounded-xl shadow-md"
+                imgClassName="p-0.5 object-contain bg-white dark:bg-slate-900 border theme-border"
+                fallbackClassName="bg-gradient-to-br from-blue-600 via-cyan-500 to-indigo-600 text-white shadow"
+                iconClassName="w-5 h-5"
+              />
+            </motion.div>
             {!sidebarCollapsed && (
               <div className="min-w-0">
-                <h1 className="font-black text-sm truncate">{config.appName}</h1>
+                <h1 className="font-black text-sm truncate bg-gradient-to-r from-blue-700 via-indigo-600 to-cyan-600 dark:from-white dark:to-cyan-300 gradient-text">
+                  {config.appName}
+                </h1>
                 <p className="text-[10px] theme-text-muted uppercase tracking-widest font-bold">
                   Enterprise ISP
                 </p>
@@ -1448,48 +1531,69 @@ function MainApplication() {
           </div>
           <motion.button
             type="button"
-            whileHover={{ scale: 1.08 }}
-            whileTap={{ scale: 0.92 }}
+            whileHover={{ scale: 1.12, rotate: 90 }}
+            whileTap={{ scale: 0.9 }}
             onClick={() => setSidebarCollapsed((v) => !v)}
-            className="p-1.5 rounded-lg hover:bg-slate-500/10 theme-text-muted cursor-pointer"
+            className="w-8 h-8 rounded-xl border theme-border bg-sky-50/90 dark:bg-slate-800 hover:bg-blue-500 hover:text-white hover:border-blue-500 text-slate-600 dark:text-slate-300 flex items-center justify-center cursor-pointer transition-colors shrink-0 shadow-xs"
             aria-label="Toggle sidebar"
           >
             <Menu className="w-4 h-4" />
           </motion.button>
         </div>
 
-        <nav className="flex-1 p-3 space-y-1.5 overflow-y-auto">
+        <nav className="flex-1 p-3 space-y-1.5 overflow-y-auto overflow-x-hidden">
           {TAB_ORDER.map((tab) => {
             const active = activeTab === tab.id;
             return (
-              <button
+              <motion.button
                 key={tab.id}
                 type="button"
+                whileHover={{ x: sidebarCollapsed ? 0 : 4, scale: 1.015 }}
+                whileTap={{ scale: 0.96 }}
+                transition={{ type: 'spring', stiffness: 460, damping: 28 }}
                 onClick={() => switchTab(tab.id)}
                 title={sidebarCollapsed ? tab.label : undefined}
                 aria-label={tab.label}
-                className={`w-full flex items-center ${
-                  sidebarCollapsed ? 'justify-center px-2' : 'gap-3 px-3.5'
-                } py-3 rounded-2xl text-xs font-bold transition-colors cursor-pointer relative ${
+                className={`group w-full flex items-center ${
+                  sidebarCollapsed ? 'justify-center px-2' : 'gap-3 px-2.5'
+                } py-2 rounded-2xl text-xs font-extrabold transition-colors cursor-pointer relative overflow-hidden ${
                   active
                     ? 'text-white'
-                    : 'hover:bg-slate-500/10 theme-text-muted hover:text-[var(--text-main)]'
+                    : 'theme-text-muted hover:bg-sky-50/90 dark:hover:bg-slate-800/80 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 {active && (
                   <motion.span
                     layoutId="sidebarActivePill"
-                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                    className="absolute inset-0 rounded-2xl bg-gradient-to-r from-[var(--primary)] via-indigo-500 to-[var(--accent-2)] shadow-lg shadow-blue-500/30 -z-0"
+                    transition={{ type: 'spring', stiffness: 420, damping: 30 }}
+                    className={`absolute inset-0 rounded-2xl bg-gradient-to-r ${tab.gradient} shadow-lg ${tab.shadow} -z-0`}
                   />
                 )}
-                <span className="shrink-0 relative z-10">{tab.icon}</span>
-                {!sidebarCollapsed && <span className="truncate relative z-10">{tab.label}</span>}
+                {active && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 rounded-2xl bg-gradient-to-r from-white/0 via-white/25 to-white/0 animate-rainbow-bar opacity-60"
+                  />
+                )}
+                <motion.span
+                  whileHover={{ rotate: [0, -10, 10, 0] }}
+                  transition={{ duration: 0.35 }}
+                  className={`shrink-0 relative z-10 w-9 h-9 rounded-xl flex items-center justify-center transition-all ${
+                    active
+                      ? 'bg-white/22 text-white shadow-inner ring-1 ring-white/30'
+                      : `${tab.softBg} ${tab.iconColor} group-hover:scale-110`
+                  }`}
+                >
+                  {tab.icon}
+                </motion.span>
+                {!sidebarCollapsed && (
+                  <span className="truncate relative z-10 text-left flex-1">{tab.label}</span>
+                )}
                 {tab.id === 'broadcast' && pendingProofsCount > 0 && (
                   <span
                     className={`relative z-10 ${
-                      sidebarCollapsed ? 'absolute top-1.5 right-1.5 w-2 h-2 p-0' : 'ml-auto px-2 py-0.5'
-                    } rounded-full bg-emerald-500 text-white text-[10px] font-black tabular-nums`}
+                      sidebarCollapsed ? 'absolute top-1.5 right-1.5 w-2.5 h-2.5 p-0 ring-2 ring-white' : 'px-2 py-0.5'
+                    } rounded-full bg-emerald-500 text-white text-[10px] font-black tabular-nums animate-bounce`}
                   >
                     {sidebarCollapsed ? '' : pendingProofsCount}
                   </span>
@@ -1497,18 +1601,27 @@ function MainApplication() {
                 {tab.id === 'ticketing' && openTicketsCount > 0 && (
                   <span
                     className={`relative z-10 ${
-                      sidebarCollapsed ? 'absolute top-1.5 right-1.5 w-2 h-2 p-0' : 'ml-auto px-2 py-0.5'
-                    } rounded-full bg-rose-500 text-white text-[10px] font-black tabular-nums`}
+                      sidebarCollapsed ? 'absolute top-1.5 right-1.5 w-2.5 h-2.5 p-0 ring-2 ring-white' : 'px-2 py-0.5'
+                    } rounded-full bg-rose-500 text-white text-[10px] font-black tabular-nums animate-pulse`}
                   >
                     {sidebarCollapsed ? '' : openTicketsCount}
                   </span>
                 )}
-              </button>
+              </motion.button>
             );
           })}
         </nav>
 
-        <div className="p-3 border-t theme-border space-y-2">
+        <div className="p-3 border-t theme-border space-y-2.5">
+          {/* Interactive Cartoon Human Companion */}
+          <InteractiveMascot
+            activeTab={activeTab}
+            pendingProofsCount={pendingProofsCount}
+            openTicketsCount={openTicketsCount}
+            onNavigateTab={switchTab}
+            variant={sidebarCollapsed ? 'compact' : 'sidebar'}
+          />
+
           {!sidebarCollapsed && (
             <div className="px-3 py-2 rounded-xl bg-slate-500/5 border theme-border text-[11px] flex items-center gap-2">
               {firebaseUser ? (
@@ -1523,14 +1636,16 @@ function MainApplication() {
               </span>
             </div>
           )}
-          <button
+          <motion.button
             type="button"
+            whileHover={{ scale: 1.02 }}
+            whileTap={{ scale: 0.96 }}
             onClick={handleLogout}
             className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-rose-500/10 text-rose-500 hover:bg-rose-500 hover:text-white font-bold text-xs transition-colors cursor-pointer"
           >
             <LogOut className="w-4 h-4 shrink-0" />
             {!sidebarCollapsed && <span>Keluar</span>}
-          </button>
+          </motion.button>
         </div>
       </aside>
 
@@ -1582,20 +1697,30 @@ function MainApplication() {
                 />
               </div>
               <nav className="flex-1 min-h-0 py-3 space-y-1.5 overflow-y-auto">
-                {TAB_ORDER.map((tab) => {
+                {TAB_ORDER.map((tab, idx) => {
                   const active = activeTab === tab.id;
                   return (
-                    <button
+                    <motion.button
                       key={tab.id}
                       type="button"
+                      initial={{ opacity: 0, x: -16 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={{ delay: idx * 0.035, type: 'spring', stiffness: 420, damping: 28 }}
+                      whileTap={{ scale: 0.96 }}
                       onClick={() => switchTab(tab.id)}
-                      className={`w-full flex items-center gap-3 px-4 py-3 min-h-[46px] rounded-2xl text-xs font-bold transition-all cursor-pointer ${
+                      className={`w-full flex items-center gap-3 px-2.5 py-2 min-h-[48px] rounded-2xl text-xs font-extrabold transition-all cursor-pointer ${
                         active
-                          ? 'bg-gradient-to-r from-[var(--primary)] to-[var(--accent-2)] text-white shadow-md shadow-blue-500/25'
-                          : 'theme-text-muted hover:bg-blue-500/10 hover:text-[var(--primary)]'
+                          ? `bg-gradient-to-r ${tab.gradient} text-white shadow-lg ${tab.shadow}`
+                          : 'theme-text-muted hover:bg-sky-50 dark:hover:bg-slate-800/80'
                       }`}
                     >
-                      <span className="shrink-0">{tab.icon}</span>
+                      <span
+                        className={`shrink-0 w-9 h-9 rounded-xl flex items-center justify-center ${
+                          active ? 'bg-white/22 text-white ring-1 ring-white/30' : `${tab.softBg} ${tab.iconColor}`
+                        }`}
+                      >
+                        {tab.icon}
+                      </span>
                       <span className="truncate">{tab.label}</span>
                       {tab.id === 'broadcast' && pendingProofsCount > 0 && (
                         <span className="ml-auto px-2 py-0.5 rounded-full bg-emerald-500 text-white text-[10px] font-black tabular-nums">
@@ -1607,10 +1732,19 @@ function MainApplication() {
                           {openTicketsCount}
                         </span>
                       )}
-                    </button>
+                    </motion.button>
                   );
                 })}
               </nav>
+              <div className="shrink-0 pt-2 pb-1">
+                <InteractiveMascot
+                  activeTab={activeTab}
+                  pendingProofsCount={pendingProofsCount}
+                  openTicketsCount={openTicketsCount}
+                  onNavigateTab={switchTab}
+                  variant="sidebar"
+                />
+              </div>
               <div className="shrink-0 pt-3 border-t theme-border space-y-2 pb-[max(0.85rem,env(safe-area-inset-bottom))]">
                 <PWAInstallButton appName={config.appName} logoUrl={config.logoUrl} />
                 <button
@@ -1627,7 +1761,7 @@ function MainApplication() {
       </AnimatePresence>
 
       {/* Main Content Area (no z-index trap so header popovers & fixed modals always stay on top) */}
-      <div className="flex-1 flex flex-col min-w-0 relative pb-[calc(7.5rem+env(safe-area-inset-bottom))] lg:pb-0">
+      <div className="flex-1 flex flex-col min-w-0 relative pb-[calc(9rem+env(safe-area-inset-bottom))] lg:pb-0">
         {/* Compact Sticky Top Header */}
         <header className="sticky top-0 z-[45] border-b theme-border bg-white/95 dark:bg-slate-900/95 backdrop-blur-md px-2.5 sm:px-6 pt-[max(0.55rem,env(safe-area-inset-top))] pb-2 flex items-center justify-between gap-1.5 sm:gap-3 overflow-visible shadow-[0_1px_12px_-6px_rgba(15,23,42,0.12)]">
           <div
@@ -1912,60 +2046,92 @@ function MainApplication() {
         </main>
       </div>
 
-      {/* Adaptive Mobile & Tablet Bottom Navigation (5 roomy buttons + solid opaque bar + safe area) */}
+      {/* Floating Mobile & Tablet Interactive Human Mascot (left side, clear of AI drawer & dock) */}
+      <InteractiveMascot
+        activeTab={activeTab}
+        pendingProofsCount={pendingProofsCount}
+        openTicketsCount={openTicketsCount}
+        onNavigateTab={switchTab}
+        variant="floating"
+      />
+
+      {/* Adaptive Floating Mobile & Tablet Bottom Dock (5 elevated color-coded buttons + safe area) */}
       <nav
         aria-label="Navigasi utama"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-40 flex justify-center pointer-events-none"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 flex justify-center px-2.5 pb-[max(0.55rem,env(safe-area-inset-bottom))] pointer-events-none"
       >
-        <div className="pointer-events-auto w-full md:max-w-lg md:rounded-t-2xl md:border-x bg-white/98 dark:bg-slate-900/98 backdrop-blur-md border-t theme-border px-1 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] grid grid-cols-5 gap-0.5 shadow-[0_-6px_24px_-8px_rgba(15,23,42,0.28)]">
+        <div className="pointer-events-auto relative w-full max-w-md rounded-3xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-blue-200/80 dark:border-slate-700/80 px-1.5 pt-2 pb-1.5 grid grid-cols-5 gap-0.5 shadow-[0_14px_34px_-10px_rgba(37,99,235,0.34)]">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-6 top-0 h-[2.5px] rounded-b-full bg-gradient-to-r from-blue-500 via-cyan-400 to-fuchsia-500 animate-rainbow-bar"
+          />
           {TAB_ORDER.slice(0, 4).map((tab) => {
             const active = activeTab === tab.id;
             return (
-              <button
+              <motion.button
                 key={tab.id}
                 type="button"
+                whileTap={{ scale: 0.88 }}
                 onClick={() => switchTab(tab.id)}
-                className={`relative flex flex-col items-center justify-center gap-1 min-h-[52px] px-0.5 rounded-xl text-[10px] font-bold transition-colors cursor-pointer ${
-                  active
-                    ? 'text-[var(--primary)]'
-                    : 'theme-text-muted hover:bg-slate-500/10'
-                }`}
+                className="relative flex flex-col items-center justify-center gap-0.5 min-h-[54px] px-0.5 rounded-2xl text-[10px] font-extrabold transition-colors cursor-pointer"
               >
-                {active && (
-                  <motion.span
-                    layoutId="bottomNavActivePill"
-                    transition={{ type: 'spring', stiffness: 450, damping: 32 }}
-                    className="absolute inset-0 rounded-xl bg-gradient-to-br from-blue-500/15 via-cyan-400/15 to-violet-500/15 border border-blue-500/20"
-                  />
-                )}
-                <span className="shrink-0 relative z-10">{tab.icon}</span>
-                <span className="truncate max-w-full leading-none relative z-10">{tab.shortLabel}</span>
-                {tab.id === 'broadcast' && pendingProofsCount > 0 && (
-                  <span className="absolute top-1 right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-emerald-500 text-white text-[9px] font-black flex items-center justify-center tabular-nums z-10">
-                    {pendingProofsCount}
-                  </span>
-                )}
-                {tab.id === 'ticketing' && openTicketsCount > 0 && (
-                  <span className="absolute top-1 right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center tabular-nums z-10">
-                    {openTicketsCount}
-                  </span>
-                )}
-              </button>
+                <motion.span
+                  animate={active ? { y: -8, scale: 1.1 } : { y: 0, scale: 1 }}
+                  transition={{ type: 'spring', stiffness: 460, damping: 24 }}
+                  className={`relative z-10 w-9 h-9 rounded-2xl flex items-center justify-center transition-all ${
+                    active
+                      ? `bg-gradient-to-br ${tab.gradient} text-white shadow-lg ${tab.shadow} ring-4 ring-white dark:ring-slate-900`
+                      : `${tab.softBg} ${tab.iconColor}`
+                  }`}
+                >
+                  {tab.icon}
+                  {tab.id === 'broadcast' && pendingProofsCount > 0 && (
+                    <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-emerald-500 text-white text-[9px] font-black flex items-center justify-center tabular-nums ring-2 ring-white dark:ring-slate-900 animate-bounce">
+                      {pendingProofsCount}
+                    </span>
+                  )}
+                  {tab.id === 'ticketing' && openTicketsCount > 0 && (
+                    <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center tabular-nums ring-2 ring-white dark:ring-slate-900 animate-pulse">
+                      {openTicketsCount}
+                    </span>
+                  )}
+                </motion.span>
+                <span
+                  className={`truncate max-w-full leading-none relative z-10 transition-colors ${
+                    active ? 'text-[var(--primary)] font-black -mt-1' : 'theme-text-muted'
+                  }`}
+                >
+                  {tab.shortLabel}
+                </span>
+              </motion.button>
             );
           })}
-          <button
+          <motion.button
             type="button"
+            whileTap={{ scale: 0.88 }}
             onClick={() => setMobileMenuOpen(true)}
             aria-label="Menu lainnya"
-            className={`relative flex flex-col items-center justify-center gap-1 min-h-[52px] px-0.5 rounded-xl text-[10px] font-bold transition-colors cursor-pointer ${
-              !TAB_ORDER.slice(0, 4).some((t) => t.id === activeTab)
-                ? 'text-[var(--primary)] bg-[color-mix(in_srgb,var(--primary)_12%,transparent)]'
-                : 'theme-text-muted hover:bg-slate-500/10'
-            }`}
+            className="relative flex flex-col items-center justify-center gap-0.5 min-h-[54px] px-0.5 rounded-2xl text-[10px] font-extrabold transition-colors cursor-pointer"
           >
-            <Menu className="w-4 h-4 shrink-0" />
-            <span className="leading-none">Menu</span>
-          </button>
+            <span
+              className={`relative z-10 w-9 h-9 rounded-2xl flex items-center justify-center transition-all ${
+                !TAB_ORDER.slice(0, 4).some((t) => t.id === activeTab)
+                  ? 'bg-gradient-to-br from-indigo-500 to-fuchsia-500 text-white shadow-lg shadow-indigo-500/35 ring-4 ring-white dark:ring-slate-900 -translate-y-2'
+                  : 'bg-slate-500/10 text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              <Menu className="w-4 h-4 shrink-0" />
+            </span>
+            <span
+              className={`leading-none ${
+                !TAB_ORDER.slice(0, 4).some((t) => t.id === activeTab)
+                  ? 'text-[var(--primary)] font-black -mt-1'
+                  : 'theme-text-muted'
+              }`}
+            >
+              Menu
+            </span>
+          </motion.button>
         </div>
       </nav>
 
